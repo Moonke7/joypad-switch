@@ -15,6 +15,7 @@ import WebSocket from "ws";
 
 import { createStickEngine } from "../server/stick-engine.js";
 import { createKeyQueue } from "../server/key-queue.js";
+import { MAPPINGS } from "../server/mappings.js";
 import { encodeDataRequest, encodeInfoRequest, decodeResponse, MSG } from "../server/dsu/packets.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -115,7 +116,7 @@ console.log("\n[3] server integrado: ws + validación + SOCD + takeover + /statu
 let serverLog = "";
 const proc = spawn("node", ["server/index.js"], {
   cwd: ROOT,
-  env: { ...process.env, FORCE_LOG: "1", PORT: String(PORT), GYRO_GAIN: "1" },
+  env: { ...process.env, FORCE_LOG: "1", PORT: String(PORT), DSU_OFF: "0", DSU_HOST: "127.0.0.1", DSU_PORT: String(PORT), GYRO_GAIN: "1" },
   stdio: ["ignore", "pipe", "pipe"],
 });
 proc.stdout.on("data", (d) => { serverLog += d.toString(); });
@@ -181,10 +182,10 @@ const logSince = (mark) => serverLog.slice(mark);
   ws.send(JSON.stringify({ t: "btn", k: "dpad_right", d: true }));
   await sleep(200);
   const socd = logSince(mark);
-  const iDownF = socd.indexOf("DOWN F");
-  const iUpF = socd.indexOf("UP   F");
-  const iDownH = socd.indexOf("DOWN H");
-  check("SOCD: DOWN F → UP F → DOWN H", iDownF >= 0 && iUpF > iDownF && iDownH > iUpF);
+   const iDownF = socd.indexOf(`DOWN ${MAPPINGS[1].buttons.dpad_left}`);
+   const iUpF = socd.indexOf(`UP   ${MAPPINGS[1].buttons.dpad_left}`);
+   const iDownH = socd.indexOf(`DOWN ${MAPPINGS[1].buttons.dpad_right}`);
+   check("SOCD: DOWN izquierda → UP izquierda → DOWN derecha", iDownF >= 0 && iUpF > iDownF && iDownH > iUpF);
   ws.send(JSON.stringify({ t: "btn", k: "dpad_right", d: false }));
 
   // stick por ws: círculo a magnitud 0.9 → 9 eventos
@@ -249,13 +250,54 @@ const logSince = (mark) => serverLog.slice(mark);
   ws.close();
 }
 
+// Four simultaneous phones, isolated keys, disconnect and strict slot parsing.
+{
+  const clients = await Promise.all([1, 2, 3, 4].map(connect));
+  await sleep(150);
+  for (const [i, c] of clients.entries()) {
+    check(`hello correcto para P${i + 1}`, c.msgs.some(m => m.t === 'hello' && m.player === i + 1));
+    c.ws.send(JSON.stringify({ t: 'btn', k: 'a', d: true }));
+    c.ws.send(JSON.stringify({ t: 'stick', s: 'L', x: 1, y: 0 }));
+  }
+  await sleep(150);
+  const status = await (await fetch(`http://127.0.0.1:${PORT}/status`)).json();
+  check('cuatro jugadores activos y manteniendo A + derecha', Object.values(status.players).length === 4 &&
+    Object.values(status.players).every(p => p.connected && p.heldButtons.includes('a') && p.stickDirs.L.includes('right')));
+  const mark = logMark();
+  clients[2].ws.close();
+  await sleep(200);
+  check('P3 libera botón y stick al desconectar', logSince(mark).includes(`UP   ${MAPPINGS[3].buttons.a}`) && logSince(mark).includes(`UP   ${MAPPINGS[3].sticks.L.right}`));
+  const after = await (await fetch(`http://127.0.0.1:${PORT}/status`)).json();
+  check('desconectar P3 no interrumpe P1/P2/P4', !after.players[3].connected && [1, 2, 4].every(n => after.players[n].heldButtons.includes('a')));
+  const rightStickMark = logMark();
+  clients[3].ws.send(JSON.stringify({ t: 'stick', s: 'R', x: 1, y: 1 }));
+  await sleep(100);
+  const rightStickLog = logSince(rightStickMark);
+  check('stick derecho de P4 usa teclas asignadas',
+    rightStickLog.includes(`DOWN ${MAPPINGS[4].sticks.R.right}`) && rightStickLog.includes(`DOWN ${MAPPINGS[4].sticks.R.down}`));
+  for (const id of ['0', '5', '-1', 'abc']) {
+    const code = await new Promise((resolve, reject) => {
+      const invalid = new WebSocket(wsUrl(id));
+      invalid.on('close', resolve);
+      invalid.on('error', reject);
+    });
+    check(`slot inválido ${id} rechazado`, code === 1008);
+  }
+  for (const file of ['game-controls.js', 'touch-surface.js', 'floating-stick.js']) {
+    const response = await fetch(`http://127.0.0.1:${PORT}/controls/${file}`);
+    check(`módulo web compartido ${file}`, response.ok && (await response.text()).includes('export'));
+  }
+  for (const c of clients) c.ws.close();
+  await sleep(150);
+}
+
 // ── 4. DSU: motion iPhone → protocolo CemuHook ──────────────────────────────
 console.log("\n[4] DSU: ws motion → data responses con transformación de ejes");
 {
   const { ws, msgs } = await connect(1);
   await sleep(100);
 
-  const dsuPort = 26760; // el server de test lo abre en el default (loopback)
+  const dsuPort = PORT; // UDP aislado: no hablar con el servidor de juego real
   const udp = dgram.createSocket("udp4");
   udp.connect(dsuPort, "127.0.0.1");
   const responses = [];
