@@ -1,7 +1,7 @@
 {
   "name": "joypad-air",
   "version": "2.0.0",
-  "description": "Turn your iPhone into a gamepad for Ryujinx, Dolphin & Cemu on macOS — DSU (cemuhook) motion + low-latency buttons over Wi-Fi. A.K.A. \"El Control Super Pro Max\"",
+  "description": "Turn your iPhone into a gamepad for Ryujinx, Dolphin & Cemu on macOS \u2014 DSU (cemuhook) motion + low-latency buttons over Wi-Fi. A.K.A. \"El Control Super Pro Max\"",
   "license": "MIT",
   "type": "module",
   "bin": {
@@ -10,6 +10,9 @@
   "files": [
     "server/",
     "public/",
+    "app/src/controls/game-controls.js",
+    "app/src/controls/touch-surface.js",
+    "app/src/controls/floating-stick.js",
     "tools/",
     "install.sh",
     "README.md",
@@ -27,7 +30,9 @@
     "ryujinx:setup": "node tools/ryujinx-setup.mjs",
     "ryujinx:pro": "node tools/ryujinx-setup.mjs",
     "ryujinx:sideways": "node tools/ryujinx-setup.mjs --sideways",
-    "ryujinx:check": "node tools/ryujinx-setup.mjs --check"
+    "ryujinx:check": "node tools/ryujinx-setup.mjs --check",
+    "test:kart": "node --test tests/kart-controls.test.mjs",
+    "test:controls": "node --test tests/*.test.mjs"
   },
   "keywords": [
     "gamepad",

@@ -73,7 +73,7 @@ export function printAccessibilityHelp() {
   console.log("┌─────────────────────────────────────────────────────────────┐");
   console.log("│  ⚠️  FALTA EL PERMISO DE ACCESIBILIDAD                       │");
   console.log("│                                                             │");
-  console.log("│  Sin él, las teclas NO llegan a Ryujinx (fallan en          │");
+  console.log("│  Sin él, las teclas NO llegan al juego (fallan en          │");
   console.log("│  silencio). Para arreglarlo:                                │");
   console.log("│                                                             │");
   console.log("│  Ajustes del Sistema → Privacidad y seguridad →             │");

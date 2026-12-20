@@ -1,9 +1,10 @@
 import express from "express";
 import { WebSocketServer } from "ws";
 import { createServer } from "http";
+import { createServer as createHttpsServer } from "https";
 import { networkInterfaces } from "os";
 import { execFile } from "child_process";
-import { readFileSync } from "fs";
+import { readFileSync, existsSync } from "fs";
 import qrcode from "qrcode-terminal";
 import QRCode from "qrcode";
 import { fileURLToPath } from "url";
@@ -20,6 +21,7 @@ import { createDsuServer } from "./dsu/server.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const BASE_PORT = Number(process.env.PORT) || 3001;
+const targetApp = process.env.TARGET_APP || "Ryujinx";
 let activePort = BASE_PORT; // puede subir si el puerto está ocupado (fallback)
 let shuttingDown = false;
 
@@ -33,8 +35,18 @@ const VERSION = (() => {
 
 const app = express();
 app.use(express.static(join(__dirname, "..", "public")));
+// Pure touch/layout modules shared with the native client (no React code).
+for (const file of ["game-controls.js", "touch-surface.js", "floating-stick.js"]) {
+  app.get(`/controls/${file}`, (_req, res) => res.sendFile(join(__dirname, "..", "app", "src", "controls", file)));
+}
 
-const server = createServer(app);
+const tlsKey = process.env.TLS_KEY_FILE;
+const tlsCert = process.env.TLS_CERT_FILE;
+const secure = !!(tlsKey && tlsCert && existsSync(tlsKey) && existsSync(tlsCert));
+if (secure) app.get("/ca.crt", (_req, res) => res.download(process.env.TLS_CA_FILE, "mario-kart-control-ca.crt"));
+const server = secure
+  ? createHttpsServer({ key: readFileSync(tlsKey), cert: readFileSync(tlsCert) }, app)
+  : createServer(app);
 const wss = new WebSocketServer({ server });
 // ws re-emite los errores del http server en el WSS; sin listener serían un
 // throw fatal ANTES de que el fallback de puerto (server.on('error')) actúe
@@ -59,6 +71,8 @@ const dsu = process.env.DSU_OFF === "1"
 const players = {
   1: createPlayerState(1),
   2: createPlayerState(2),
+  3: createPlayerState(3),
+  4: createPlayerState(4),
 };
 
 function createPlayerState(num) {
@@ -133,7 +147,7 @@ function handleButton(p, btnName, isDown) {
 
 function handleStick(p, stick, x, y) {
   const sMap = MAPPINGS[p.num].sticks[stick];
-  if (!sMap) return;
+  if (!sMap || Object.keys(sMap).length === 0) return;
 
   const want = p.stickEngines[stick].update(x, y);
   const held = p.stickHeld[stick];
@@ -190,14 +204,14 @@ function broadcastSlots() {
 
 // ── Foco de ventana ─────────────────────────────────────────────────────────
 const focusWatcher = createFocusWatcher({
-  match: "ryujinx",
+  match: targetApp,
   intervalMs: 2000,
   isActive: () => Object.values(players).some((p) => p.connected),
   onChange: (state) => {
     console.log(
       state.ok
-        ? "[focus] Ryujinx al frente ✓"
-        : `[focus] al frente: ${state.app} — las teclas NO van a Ryujinx`
+        ? `[focus] ${targetApp} al frente ✓`
+        : `[focus] al frente: ${state.app} — las teclas NO van a ${targetApp}`
     );
     broadcast({ t: "focus", ok: state.ok, app: state.app });
   },
@@ -214,7 +228,12 @@ wss.on("connection", (socket, req) => {
   }
 
   const url = new URL(req.url, "http://x");
-  const playerNum = url.searchParams.get("p") === "2" ? 2 : 1;
+  const requestedPlayer = url.searchParams.get("p");
+  if (requestedPlayer !== null && !/^[1-4]$/.test(requestedPlayer)) {
+    socket.close(1008, "Jugador inválido");
+    return;
+  }
+  const playerNum = Number(requestedPlayer || 1);
   const p = players[playerNum];
 
   // Takeover de slot: soltar las teclas del cliente viejo ANTES de reasignar.
@@ -349,7 +368,7 @@ app.get("/qr.png", async (_req, res) => {
   const ip = getLocalIPs()[0];
   if (!ip) return res.status(404).end();
   try {
-    const png = await QRCode.toBuffer(`http://${ip}:${activePort}`, {
+    const png = await QRCode.toBuffer(`${secure ? "https" : "http"}://${ip}:${activePort}`, {
       width: 400,
       margin: 1,
       color: { dark: "#0b0d12", light: "#ffffff" },
@@ -366,6 +385,9 @@ app.get("/qr.png", async (_req, res) => {
 let ryujinxState = { found: null, synced: null };
 
 function checkRyujinx() {
+  if (targetApp.toLowerCase() !== "ryujinx") {
+    return Promise.resolve(ryujinxState = { found: false, synced: false });
+  }
   return new Promise((resolve) => {
     const tool = join(__dirname, "..", "tools", "ryujinx-setup.mjs");
     execFile(process.execPath, [tool, "--check"], { timeout: 5000 }, (err, _out, stderr) => {
@@ -390,6 +412,18 @@ app.get("/status", async (req, res) => {
     app: "joypad-air",
     v: 1,
     version: VERSION,
+    targetApp,
+    maxPlayers: 4,
+    urls: getLocalIPs().map(ip => `${secure ? "https" : "http"}://${ip}:${activePort}`),
+    game: {
+      name: targetApp,
+      installed: existsSync(process.env.GAME_APP_DIR || "/Applications/SuperTuxKart.app"),
+      configured: existsSync(process.env.GAME_INPUT_FILE || "input.xml"),
+    },
+    dolphin: {
+      installed: existsSync(join(process.env.DOLPHIN_APP_DIR || "/Applications/Dolphin.app", "Contents/MacOS/Dolphin")),
+      configured: existsSync(join(process.env.DOLPHIN_USER_DIR || "", "Config/GCPadNew.ini")),
+    },
     port: activePort,
     ryujinx: ryujinxState,
     backend: keyboard.name,
@@ -475,21 +509,18 @@ server.on("listening", () => {
   console.log("El Control Super Pro Max — servidor corriendo");
   console.log("=============================================");
   if (ips.length === 0) {
-    console.log(`Servidor en http://localhost:${activePort}`);
+    console.log(`Servidor en ${secure ? "https" : "http"}://localhost:${activePort}`);
     console.log("(no se detectaron interfaces de red — conecta el Mac a WiFi)");
   } else {
     for (const ip of ips) {
-      const url = `http://${ip}:${activePort}`;
+      const url = `${secure ? "https" : "http"}://${ip}:${activePort}`;
       console.log("");
-      console.log(`Abre esta URL en el iPhone:  ${url}`);
+      console.log(`Abre esta URL en Android:  ${url}`);
       qrcode.generate(url, { small: true });
     }
   }
   console.log("");
-  console.log("En el iPhone:");
-  console.log("  1. Abre la URL en Safari");
-  console.log("  2. Compartir -> Agregar a pantalla de inicio");
-  console.log("  3. Abre la app desde el icono, elige Player 1 o Player 2");
+  console.log("En Android: abre la URL en Chrome, elige el juego y un jugador del 1 al 4");
   console.log("");
   console.log(`Panel de estado: http://localhost:${activePort}/setup`);
   console.log("Mapeo de teclas para Ryujinx: npm run ryujinx:setup (ver README.md)");
@@ -498,7 +529,7 @@ server.on("listening", () => {
   // Si falta el permiso de Accesibilidad, abrir el panel guiado en el
   // navegador (solo entonces — en el uso diario no estorba).
   if (needsOnboarding) {
-    execFile("open", [`http://localhost:${activePort}/setup`]);
+    execFile("open", [`${secure ? "https" : "http"}://localhost:${activePort}/setup`]);
   }
 });
 

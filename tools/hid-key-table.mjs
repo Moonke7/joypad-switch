@@ -15,6 +15,8 @@ const TABLE = {
   NumPad3: "Keypad3", NumPad4: "Keypad4", NumPad5: "Keypad5",
   NumPad6: "Keypad6", NumPad7: "Keypad7", NumPad8: "Keypad8",
   NumPad9: "Keypad9",
+  Divide: "KeypadDivide", Multiply: "KeypadMultiply",
+  Subtract: "KeypadSubtract", Add: "KeypadAdd",
 
   // Símbolos (nombres distintos en cada lado)
   Equal: "Plus",            // la tecla "=" se llama Plus en Ryujinx
@@ -34,9 +36,10 @@ const TABLE = {
 
   // Otras
   Space: "Space", Tab: "Tab", Return: "Enter", Escape: "Escape",
+  Home: "Home", End: "End", PageUp: "PageUp", PageDown: "PageDown", Backspace: "BackSpace",
+  Insert: "Insert", Delete: "Delete", CapsLock: "CapsLock", Clear: "Clear",
+  LeftShift: "LeftShift", RightShift: "RightShift", LeftControl: "LeftControl", RightControl: "RightControl",
 
-  // F13/F14 no son asignables en la UI de Ryujinx — quedan sin vincular
-  F13: "Unbound", F14: "Unbound",
 };
 
 // Letras A-Z y F1-F12 son idénticas en ambos enums
@@ -45,6 +48,9 @@ for (let c = 65; c <= 90; c++) {
   TABLE[letter] = letter;
 }
 for (let i = 1; i <= 12; i++) {
+  TABLE[`F${i}`] = `F${i}`;
+}
+for (let i = 13; i <= 24; i++) {
   TABLE[`F${i}`] = `F${i}`;
 }
 

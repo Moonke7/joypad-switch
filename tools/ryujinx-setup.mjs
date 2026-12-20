@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // Configura Ryujinx desde server/mappings.js (única fuente de verdad).
 //
-// Genera los perfiles de teclado Chocorramito_1/2 y parchea Config.json
+// Genera los perfiles de teclado Chocorramito_1..4 y parchea Config.json
 // (con backup) para que los mandos queden mapeados EXACTAMENTE igual que
 // lo que envía el server. Reemplaza a los scripts perdidos de /tmp.
 //
 // Uso:
-//   npm run ryujinx:setup                # ProController ×2 (default)
+//   npm run ryujinx:setup                # ProController ×4 (default)
 //   npm run ryujinx:sideways             # P1=JoyconLeft, P2=JoyconRight
 //   node tools/ryujinx-setup.mjs --sideways --p1 right --p2 left
 //   node tools/ryujinx-setup.mjs --check          # diff sin escribir; exit 1 si desync
@@ -21,7 +21,7 @@ import { readFileSync, writeFileSync, copyFileSync, existsSync, mkdirSync } from
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { homedir } from "node:os";
-import { MAPPINGS } from "../server/mappings.js";
+import { MAPPINGS, PLAYER_IDS } from "../server/mappings.js";
 import { toRyujinxKey } from "./hid-key-table.mjs";
 
 const EXPECTED_CONFIG_VERSION = 70;
@@ -109,9 +109,7 @@ function desiredProfiles() {
   const sideways = has("--sideways");
   const withMotion = has("--motion");
   const sideFor = (n, def) => (valueOf(`--p${n}`, def) === "right" ? "JoyconRight" : "JoyconLeft");
-  const type1 = sideways ? sideFor(1, "left") : "ProController";
-  const type2 = sideways ? sideFor(2, "right") : "ProController";
-  return [buildProfile(1, type1, withMotion), buildProfile(2, type2, withMotion)];
+  return PLAYER_IDS.map(n => buildProfile(n, sideways ? sideFor(n, n % 2 ? "left" : "right") : "ProController", withMotion));
 }
 
 // ── Utilidades ───────────────────────────────────────────────────────────────
@@ -184,7 +182,7 @@ const cfg = loadConfig();
 if (has("--check")) {
   let clean = true;
   const current = cfg.input_config ?? [];
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < desired.length; i++) {
     const diffs = deepDiff(current[i] ?? {}, desired[i], `input_config[${i}]`);
     if (diffs.length) {
       clean = false;
@@ -199,7 +197,7 @@ if (has("--check")) {
       console.log(`\n${flag[0]} = ${cfg[flag[0]]} (debe ser ${flag[1]})`);
     }
   }
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < desired.length; i++) {
     const p = join(profilesDir, `Chocorramito_${i + 1}.json`);
     if (!existsSync(p)) {
       clean = false;
@@ -231,16 +229,16 @@ cfg.use_input_global_config = true;
 cfg.input_config = desired;
 
 mkdirSync(profilesDir, { recursive: true });
-for (let i = 0; i < 2; i++) {
+for (let i = 0; i < desired.length; i++) {
   writeFileSync(join(profilesDir, `Chocorramito_${i + 1}.json`), JSON.stringify(desired[i], null, 2) + "\n");
 }
 writeFileSync(configPath, JSON.stringify(cfg, null, 2) + "\n");
 
 // validar re-parseando
 JSON.parse(readFileSync(configPath, "utf8"));
-for (let i = 0; i < 2; i++) JSON.parse(readFileSync(join(profilesDir, `Chocorramito_${i + 1}.json`), "utf8"));
+for (let i = 0; i < desired.length; i++) JSON.parse(readFileSync(join(profilesDir, `Chocorramito_${i + 1}.json`), "utf8"));
 
 console.log(`✓ Backup: ${backupName}`);
-console.log(`✓ Perfiles: Chocorramito_1.json (${desired[0].controller_type}), Chocorramito_2.json (${desired[1].controller_type})`);
+console.log(`✓ Perfiles: ${desired.map((p, i) => `Chocorramito_${i + 1}.json (${p.controller_type})`).join(", ")}`);
 console.log(`✓ Config.json parcheado (enable_keyboard, input_config${has("--motion") ? ", motion DSU" : ""})`);
 console.log("\nAbre Ryujinx — los mandos ya están configurados. Verificar: node tools/ryujinx-setup.mjs --check");
