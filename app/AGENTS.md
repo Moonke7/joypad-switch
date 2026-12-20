@@ -1,5 +1,5 @@
-# Expo SDK 54 — NO SUBIR
+# Expo SDK 58
 
-Este proyecto se queda en **Expo SDK 54** (es lo que soporta el Expo Go instalado desde el App Store). No subir el SDK ni las versiones de dependencias sin una decisión explícita.
+El usuario autorizó explícitamente actualizar a Expo Go actual el 2026-12-16. Esta copia usa **Expo SDK 58** y las dependencias compatibles que resuelve `expo install --fix`. Conservar las versiones del lockfile y verificar Android e iOS al actualizar.
 
-Docs versionadas: https://docs.expo.dev/versions/v54.0.0/
+Docs versionadas: https://docs.expo.dev/versions/v58.0.0/
