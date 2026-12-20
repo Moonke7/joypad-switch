@@ -66,7 +66,7 @@
     .badge.on { background: rgba(90, 208, 122, .15); color: var(--ok); }
     .badge.off { background: rgba(154, 160, 173, .12); color: var(--dim); }
     footer { color: var(--dim); font-size: 12px; text-align: center; margin-top: 30px; }
-  </style>
+  .row:has(#d-dsu){display:none}</style>
 </head>
 <body>
   <div class="wrap">
@@ -84,42 +84,57 @@
         </div>
         <div class="row"><span class="dot off" id="d-focus"></span><span id="t-focus">Comprobando foco…</span></div>
         <div class="hint" id="h-focus" hidden>
-          Las teclas viajan a la app con foco: haz click en la ventana de Ryujinx antes de jugar.
+          Las teclas viajan a la app con foco: haz click en la ventana de SuperTuxKart antes de jugar.
         </div>
-        <div class="row"><span class="dot off" id="d-ryu"></span><span id="t-ryu">Comprobando Ryujinx…</span></div>
+        <div class="row"><span class="dot off" id="d-ryu"></span><span id="t-ryu">Comprobando SuperTuxKart…</span></div>
         <div class="hint" id="h-ryu" hidden>
           Corre <b>npm run ryujinx:setup</b> en la carpeta del proyecto (con
-          Ryujinx cerrado) para configurar los mandos automáticamente.
+          SuperTuxKart cerrado) para configurar los mandos automáticamente.
         </div>
-        <div class="row"><span class="dot off" id="d-dsu"></span><span id="t-dsu">Motion (DSU)…</span></div>
+        <div class="row"><span class="dot off" id="d-dsu"></span><span id="t-dsu">Volante por inclinación listo</span></div>
       </div>
 
       <div class="card">
         <h2>Mandos</h2>
         <div class="player p1">
           <div class="num">1</div>
-          <div class="info"><div class="name" id="p1-name">Chocorramito 1</div><div class="meta" id="p1-meta">—</div></div>
+          <div class="info"><div class="name" id="p1-name">Jugador 1</div><div class="meta" id="p1-meta">—</div></div>
           <span class="badge off" id="p1-badge">libre</span>
         </div>
         <div class="player p2">
           <div class="num">2</div>
-          <div class="info"><div class="name" id="p2-name">Chocorramito 2</div><div class="meta" id="p2-meta">—</div></div>
+          <div class="info"><div class="name" id="p2-name">Jugador 2</div><div class="meta" id="p2-meta">—</div></div>
           <span class="badge off" id="p2-badge">libre</span>
+        </div>
+        <div class="player p3">
+          <div class="num">3</div>
+          <div class="info"><div class="name" id="p3-name">Jugador 3</div><div class="meta" id="p3-meta">—</div></div>
+          <span class="badge off" id="p3-badge">libre</span>
+        </div>
+        <div class="player p4">
+          <div class="num">4</div>
+          <div class="info"><div class="name" id="p4-name">Jugador 4</div><div class="meta" id="p4-meta">—</div></div>
+          <span class="badge off" id="p4-badge">libre</span>
         </div>
       </div>
 
       <div class="card qr-card">
-        <h2>Conecta tu iPhone</h2>
-        <img src="/qr.png" alt="QR para el iPhone" onerror="this.style.display='none'">
+        <h2>Conecta Android</h2>
+        <img src="/qr.png" alt="QR para los celulares" onerror="this.style.display='none'">
         <div class="url" id="t-url">—</div>
         <div class="steps">
-          1. Escanea el QR con la Cámara (misma WiFi) · 2. Se abre en Safari ·
-          3. Compartir → <b>Agregar a pantalla de inicio</b> · 4. Ábrelo desde el icono
+          1. Misma Wi-Fi que el Mac · 2. Instala una vez el certificado CA desde <a href="/ca.crt">descargar certificado</a> (instrucciones en CONTROLES-ANDROID.md) ·
+          3. Escanea el QR en Chrome · 4. Elige jugador y usa el joystick izquierdo o activa GIRO para girar el teléfono como un volante. No necesitas instalar una app.
         </div>
       </div>
     </div>
 
-    <footer><span id="t-version"></span>estado crudo en <a href="/status" style="color:var(--blue)">/status</a></footer>
+    <div class="card" style="margin-top:18px">
+      <h2>A jugar</h2>
+      <p>En el Mac: abre <b>Multijugador</b>. Cada celular pulsa <b>A</b> para entrar; elijan un personaje y una pista.</p>
+      <p><b>Joystick izquierdo:</b> girar y navegar · <b>GIRO:</b> gira el teléfono en su propio plano, como un volante · <b>A:</b> acelerar / aceptar · <b>B:</b> frenar / volver · <b>X/Y:</b> objeto · <b>R:</b> derrapar.</p>
+      <p>Deja la ventana del juego al frente. Al activar GIRO, permite acceso al sensor de movimiento.</p>
+    </div><footer><span id="t-version"></span>estado crudo en <a href="/status" style="color:var(--blue)">/status</a></footer>
   </div>
 
   <script>
@@ -135,47 +150,37 @@
         return;
       }
 
-      $("t-url").textContent = location.origin;
+      $("t-url").textContent = st.urls?.[0] || location.origin;
 
       if (st.native) { dot("d-backend", "ok"); $("t-backend").textContent = "Teclado nativo (nut-js) listo"; }
-      else { dot("d-backend", "warn"); $("t-backend").textContent = "Backend de consola — las teclas NO llegan a Ryujinx"; }
+      else { dot("d-backend", "warn"); $("t-backend").textContent = "Backend de consola — las teclas NO llegan a SuperTuxKart"; }
 
       if (st.accessibility === true) { dot("d-access", "ok"); $("t-access").textContent = "Permiso de Accesibilidad concedido"; $("h-access").hidden = true; }
       else if (st.accessibility === false) { dot("d-access", "err"); $("t-access").textContent = "Falta el permiso de Accesibilidad"; $("h-access").hidden = false; }
       else { dot("d-access", "warn"); $("t-access").textContent = "Permiso de Accesibilidad: desconocido"; }
 
-      if (st.ryujinxFocused === true) { dot("d-focus", "ok"); $("t-focus").textContent = "Ryujinx tiene el foco"; $("h-focus").hidden = true; }
+      if (st.ryujinxFocused === true) { dot("d-focus", "ok"); $("t-focus").textContent = "SuperTuxKart tiene el foco"; $("h-focus").hidden = true; }
       else if (st.ryujinxFocused === false) { dot("d-focus", "warn"); $("t-focus").textContent = "Al frente: " + (st.focusApp || "otra app"); $("h-focus").hidden = false; }
       else { dot("d-focus", "off"); $("t-focus").textContent = "Foco: esperando jugadores"; $("h-focus").hidden = true; }
 
       if (st.version) $("t-version").textContent = `joypad-air v${st.version} · `;
 
-      if (st.ryujinx?.found === false) {
-        dot("d-ryu", "warn"); $("t-ryu").textContent = "Ryujinx no detectado (¿está instalado?)"; $("h-ryu").hidden = true;
-      } else if (st.ryujinx?.synced === true) {
-        dot("d-ryu", "ok"); $("t-ryu").textContent = "Ryujinx configurado (mandos sincronizados)"; $("h-ryu").hidden = true;
-      } else if (st.ryujinx?.synced === false) {
-        dot("d-ryu", "err"); $("t-ryu").textContent = "Ryujinx SIN configurar"; $("h-ryu").hidden = false;
+      if (st.game?.installed && st.game?.configured) {
+        dot("d-ryu", "ok"); $("t-ryu").textContent = (st.game.name || "Juego") + " instalado · dos mandos configurados";
+        $("h-ryu").hidden = true;
       } else {
-        dot("d-ryu", "off"); $("t-ryu").textContent = "Ryujinx: comprobando…";
+        dot("d-ryu", "warn"); $("t-ryu").textContent = "Comprobando instalación del juego";
       }
 
       const dsuSlots = st.dsu && st.dsu.slots ? Object.values(st.dsu.slots).filter(Boolean) : [];
-      if (st.dsu && st.dsu.listening) {
-        dot("d-dsu", dsuSlots.length ? "ok" : "off");
-        $("t-dsu").textContent = dsuSlots.length
-          ? `Motion activo (${dsuSlots.map((s) => s.hz + " Hz").join(", ")})`
-          : "Motion (DSU) en espera — activa GIRO en el iPhone";
-      } else {
-        dot("d-dsu", "off"); $("t-dsu").textContent = "Motion (DSU) desactivado";
-      }
+      dot("d-dsu", "ok"); $("t-dsu").textContent = "Volante por inclinación disponible en los mandos";
 
-      for (const n of [1, 2]) {
+      for (const n of [1, 2, 3, 4]) {
         const p = st.players?.[n];
         const badge = $(`p${n}-badge`);
         if (p?.connected) {
           badge.textContent = "conectado"; badge.className = "badge on";
-          $(`p${n}-name`).textContent = p.name || `Chocorramito ${n}`;
+          $(`p${n}-name`).textContent = p.name || `Jugador ${n}`;
           $(`p${n}-meta`).textContent =
             (p.rttMs != null ? `${p.rttMs} ms · ` : "") +
             `${p.msgsPerSec || 0} msg/s` +

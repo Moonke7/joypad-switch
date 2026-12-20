@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Animated,
+  Alert,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -10,10 +12,12 @@ import {
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useBatteryLevel } from 'expo-battery';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { C, JOYCON_DARK_INK, SHADOW, resolveTheme } from '../theme';
 import { haptic, depth } from '../haptics';
 import { detectHost, SERVER_PORT } from '../net/connection';
 import { useSettings } from '../store/settings';
+import { GAMES } from '../controls/games';
 
 const AMBER = '#faa005';
 
@@ -169,37 +173,16 @@ function ModeCard({ id, label, sublabel, active, onPress, colorL = C.red, colorR
 // habitual: lastSlot → anillo "tu mando habitual".
 // Long-press → abre Ajustes con ese perfil preseleccionado.
 function PlayerCard({ player, onPick, occupied = null, habitual = false, onLongPress }) {
-  const isP1 = player === 1;
-  // Tema y nombre del perfil del jugador (P1 = lado L, P2 = lado R)
   const { settings } = useSettings();
   const profile = settings.profiles[player] ?? settings.profiles[1];
   const theme = resolveTheme(profile.themeId);
-  const colors = isP1 ? theme.L : theme.R;
-  const accent = isP1 ? theme.accentL : theme.accentR;
-  const darkInk = theme.light; // temas claros → texto oscuro sobre la card
-  const scale = useRef(new Animated.Value(1)).current;
-  const breath = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    Animated.loop(
-      Animated.sequence([
-        Animated.timing(breath, { toValue: 1, duration: 1800, useNativeDriver: true }),
-        Animated.timing(breath, { toValue: 0, duration: 1800, useNativeDriver: true }),
-      ])
-    ).start();
-  }, []);
-
-  const glowOpacity = breath.interpolate({ inputRange: [0, 1], outputRange: [0.3, 0.6] });
+  const accent = player === 1 ? theme.accentL : theme.accentR;
 
   return (
     <View style={s.playerCardCol}>
       <Pressable
-        onPressIn={() => {
-          Animated.spring(scale, { toValue: 0.97, useNativeDriver: true, tension: 220, friction: 8 }).start();
-        }}
-        onPressOut={() => {
-          Animated.spring(scale, { toValue: 1, useNativeDriver: true, tension: 280, friction: 10 }).start();
-        }}
+        accessibilityRole="button"
+        accessibilityLabel={`Jugador ${player}, ${profile.name}${occupied ? ', ocupado' : ''}`}
         onPress={() => {
           depth.buttonIn();
           onPick(player);
@@ -209,75 +192,19 @@ function PlayerCard({ player, onPick, occupied = null, habitual = false, onLongP
           onLongPress?.(player);
         }}
         delayLongPress={400}
-        style={s.playerCardWrap}
+        style={({ pressed }) => [s.playerTile, { borderColor: `${accent}66`, transform: [{ scale: pressed ? 0.98 : 1 }] }]}
       >
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            s.playerCardGlow,
-            { backgroundColor: accent, opacity: glowOpacity },
-          ]}
-        />
-        <Animated.View
-          style={[
-            { transform: [{ scale }] },
-            habitual && [s.playerCardRing, { borderColor: accent }],
-          ]}
-        >
-          <LinearGradient
-            colors={colors}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={s.playerCard}
-          >
-            <Text
-              style={[s.playerCardNumberBg, darkInk && { color: 'rgba(0,0,0,0.22)' }]}
-              numberOfLines={1}
-              allowFontScaling={false}
-            >
-              {player}
-            </Text>
-            <View style={s.playerCardFg}>
-              <Text
-                style={[s.playerCardKicker, darkInk && { color: 'rgba(0,0,0,0.55)' }]}
-                numberOfLines={1}
-              >
-                {profile.name.toUpperCase()}
-              </Text>
-              <Text style={[s.playerCardCTA, darkInk && { color: JOYCON_DARK_INK }]}>
-                Empezar ›
-              </Text>
-            </View>
-            {occupied != null && (
-              <View
-                style={[
-                  s.slotBadge,
-                  { backgroundColor: occupied ? 'rgba(35,21,5,0.55)' : 'rgba(0,0,0,0.35)' },
-                ]}
-              >
-                <View
-                  style={[s.slotBadgeDot, { backgroundColor: occupied ? AMBER : C.ok }]}
-                />
-                <Text
-                  style={[s.slotBadgeText, { color: occupied ? AMBER : C.ok }]}
-                  numberOfLines={1}
-                >
-                  {occupied ? 'ocupado — toca para reemplazar' : 'libre'}
-                </Text>
-              </View>
-            )}
-          </LinearGradient>
-        </Animated.View>
+        <View style={[s.playerTileNumber, { backgroundColor: `${accent}25` }]}><Text style={[s.playerTileNumberText, { color: accent }]}>P{player}</Text></View>
+        <View style={s.playerTileCopy}><Text style={s.playerTileName} numberOfLines={1}>{profile.name}</Text><Text style={s.playerTileSub}>{habitual ? 'Tu jugador habitual' : 'Tocar para elegir'}</Text></View>
+        {occupied != null && <View style={[s.playerStatus, occupied ? s.playerOccupied : s.playerFree]}><View style={[s.slotBadgeDot, { backgroundColor: occupied ? AMBER : C.ok }]} /><Text style={[s.slotBadgeText, { color: occupied ? AMBER : C.ok }]}>{occupied ? 'ocupado' : 'libre'}</Text></View>}
+        <Text style={[s.playerArrow, { color: accent }]}>›</Text>
       </Pressable>
-      <Text style={[s.habitualCaption, !habitual && { opacity: 0 }]} numberOfLines={1}>
-        tu mando habitual
-      </Text>
     </View>
   );
 }
 
 // ── Picker ──────────────────────────────────────────────
-export default function Picker({ layout, onLayout, onPick, onOpenSettings }) {
+export default function Picker({ layout, onLayout, onPick, onOpenSettings, onBackToGames }) {
   const { settings, ready, update } = useSettings();
   // Prioriza el host manual (settings.host) sobre la autodetección
   const host = detectHost(settings.host);
@@ -285,6 +212,7 @@ export default function Picker({ layout, onLayout, onPick, onOpenSettings }) {
   const serverStatus = useServerStatus(host);
   // IP escrita a mano — solo se persiste al tocar "Conectar"
   const [hostInput, setHostInput] = useState('');
+  const [selectedPlayer, setSelectedPlayer] = useState(null);
   const fade1 = useRef(new Animated.Value(0)).current;
   const fade2 = useRef(new Animated.Value(0)).current;
   const fade3 = useRef(new Animated.Value(0)).current;
@@ -315,7 +243,7 @@ export default function Picker({ layout, onLayout, onPick, onOpenSettings }) {
   }, [ready]);
 
   // Tema del mando habitual → mini-joycons de las ModeCard
-  const lastSlot = settings.lastSlot === 2 ? 2 : 1;
+  const lastSlot = [1, 2, 3, 4].includes(settings.lastSlot) ? settings.lastSlot : 1;
   const lastTheme = resolveTheme(settings.profiles[lastSlot]?.themeId);
 
   // Ocupación por slot según /status (null = sin dato, no se pinta badge)
@@ -323,8 +251,13 @@ export default function Picker({ layout, onLayout, onPick, onOpenSettings }) {
     serverStatus ? !!serverStatus.players?.[n]?.connected : null;
 
   const pick = (player) => {
-    update({ lastSlot: player });
-    onPick(player);
+    const connect = () => setSelectedPlayer(player);
+    if (occupiedFor(player)) {
+      Alert.alert('Jugador ocupado', `¿Reemplazar el mando del jugador ${player}?`, [
+        { text: 'Cancelar', style: 'cancel' },
+        { text: 'Reemplazar', style: 'destructive', onPress: connect },
+      ]);
+    } else connect();
   };
 
   const connectManualHost = () => {
@@ -341,107 +274,71 @@ export default function Picker({ layout, onLayout, onPick, onOpenSettings }) {
   };
 
   const showFirstTimeHint = !host || !settings.onboarded;
-
-  const layouts = [
-    { id: 'full',  label: 'Pareja',     sublabel: 'Dos joycons' },
-    { id: 'left',  label: 'Joy-Con L',  sublabel: 'Sólo izquierdo' },
-    { id: 'right', label: 'Joy-Con R',  sublabel: 'Sólo derecho' },
-  ];
+  const activeGame = GAMES.find(g => g.id === settings.game) ?? GAMES[0];
 
   return (
     <View style={s.picker}>
-      <FloatingBlobs />
-
-      <Pressable
-        onPress={() => { haptic.select(); onOpenSettings?.(); }}
-        style={s.gearBtn}
-        hitSlop={8}
-      >
-        <Text style={s.gearText}>⚙</Text>
-      </Pressable>
-
-      <View style={s.pickerContent}>
-        {/* ─── Left column: brand ─── */}
-        <Animated.View
-          style={[s.pickerLeft, { opacity: fade1, transform: [{ translateY: slide }] }]}
-        >
-          <Text style={s.brandKicker}>EL CONTROL</Text>
-          <Text style={s.brandTitle}>Super{'\n'}Pro Max</Text>
-          <View style={s.brandMeta}>
-            <View style={[s.brandDot, { backgroundColor: host ? C.ok : C.err }]} />
-            <Text style={s.brandHost}>
-              {host ? `${host}:${SERVER_PORT}` : 'sin Mac'}
-            </Text>
-            {host && settings.host ? (
-              <Pressable onPress={clearManualHost} hitSlop={8} style={s.hostClearBtn}>
-                <Text style={s.hostClearText}>×</Text>
-              </Pressable>
-            ) : null}
+      <View style={s.header}>
+        <View style={s.identity}>
+          <View style={[s.brandDot, { backgroundColor: host ? C.ok : C.err }]} />
+          <Text style={s.brandHost} numberOfLines={1}>{host ? `${host}:${SERVER_PORT}` : 'Sin conexión al Mac'}</Text>
+          <Text style={s.identitySep}>·</Text>
+          <MaterialCommunityIcons name="battery" size={13} color={C.inkDim} />
+          <Text style={s.batteryText}>{battery >= 0 ? `${Math.round(battery * 100)}%` : '—'}</Text>
+          {host && settings.host && <Pressable onPress={clearManualHost} hitSlop={8} style={s.hostClearBtn}><Text style={s.hostClearText}>×</Text></Pressable>}
+        </View>
+        <Pressable accessibilityRole="button" accessibilityLabel="Ajustes" onPress={() => { haptic.select(); onOpenSettings?.(); }} style={s.gearBtn} hitSlop={8}><MaterialCommunityIcons name="cog-outline" size={17} color={C.ink} /></Pressable>
+      </View>
+      {!host && <View style={s.hostManualRow}>
+        <TextInput style={s.hostInput} value={hostInput} onChangeText={setHostInput} onSubmitEditing={connectManualHost}
+          placeholder="IP del Mac, ej: 192.168.1.50" placeholderTextColor="rgba(255,255,255,0.25)" autoCorrect={false}
+          autoCapitalize="none" keyboardType="numbers-and-punctuation" returnKeyType="done" keyboardAppearance="dark" />
+        <Pressable onPress={connectManualHost} style={[s.hostConnectBtn, !hostInput.trim() && { opacity: 0.4 }]}><Text style={s.hostConnectText}>Conectar</Text></Pressable>
+      </View>}
+      <View style={s.heading}>
+        <View style={s.headingMain}>
+          <Text style={s.headingKicker}>EL CONTROL · ASTRIS</Text>
+          <Text style={s.headingTitle}>{selectedPlayer == null ? 'Elige tu jugador' : 'Elige tu mando'}</Text>
+          {selectedPlayer != null && <Text style={s.headingSubtitle}>P{selectedPlayer} · {settings.profiles[selectedPlayer].name}</Text>}
+        </View>
+        {selectedPlayer == null && <View style={s.gameContext}>
+          <View style={s.gameContextName}>
+            <MaterialCommunityIcons name={activeGame.icon} size={16} color={activeGame.color} />
+            <Text style={s.gameContextTitle} numberOfLines={1}>{activeGame.title}</Text>
           </View>
-          {!host && (
-            <View style={s.hostManualRow}>
-              <TextInput
-                style={s.hostInput}
-                value={hostInput}
-                onChangeText={setHostInput}
-                onSubmitEditing={connectManualHost}
-                placeholder="IP del Mac, ej: 192.168.1.50"
-                placeholderTextColor="rgba(255,255,255,0.25)"
-                autoCorrect={false}
-                autoCapitalize="none"
-                keyboardType="numbers-and-punctuation"
-                returnKeyType="done"
-                keyboardAppearance="dark"
-              />
-              <Pressable
-                onPress={connectManualHost}
-                style={[s.hostConnectBtn, !hostInput.trim() && { opacity: 0.4 }]}
-              >
-                <Text style={s.hostConnectText}>Conectar</Text>
-              </Pressable>
-            </View>
-          )}
-          <Text style={s.batteryText}>
-            🔋 {battery >= 0 ? `${Math.round(battery * 100)}%` : '—'}
-          </Text>
-          {showFirstTimeHint && (
-            <Animated.Text style={[s.firstTimeHint, { opacity: fade4 }]}>
-              Primera vez: corre Play.app (o mandos.command) en el Mac y
-              conéctate a su WiFi
-            </Animated.Text>
-          )}
-          <Animated.Text style={[s.footerLeft, { opacity: fade4 }]}>
-            Conecta el segundo iPhone para co-op local
-          </Animated.Text>
-        </Animated.View>
-
-        {/* ─── Right column: mode + players ─── */}
+          <Text style={s.headingSubtitle}>{showFirstTimeHint ? 'Cada celular elige un jugador' : 'Elige un jugador'}</Text>
+        </View>}
+      </View>
+      <View style={s.pickerContent}>
         <View style={s.pickerRight}>
-          <Animated.View style={[s.modeBlock, { opacity: fade2 }]}>
-            <Text style={s.proSectionLabel}>Modo</Text>
-            <View style={s.modeGrid}>
-              {layouts.map((l) => (
-                <ModeCard
-                  key={l.id}
-                  id={l.id}
-                  label={l.label}
-                  sublabel={l.sublabel}
-                  active={layout === l.id}
-                  colorL={lastTheme.L[1]}
-                  colorR={lastTheme.R[1]}
-                  onPress={() => {
-                    onLayout(l.id);
-                    update({ lastLayout: l.id });
-                  }}
-                />
-              ))}
+          {selectedPlayer != null ? <Animated.View style={[s.modeBlock, { opacity: fade2 }]}>
+            <Pressable onPress={() => setSelectedPlayer(null)} style={s.backToGames}>
+              <Text style={s.backToGamesText}>‹ Cambiar jugador</Text>
+            </Pressable>
+            <Text style={s.proSectionLabel}>P{selectedPlayer} · {settings.profiles[selectedPlayer].name}</Text>
+            <Text style={{ color: '#a0a5b8', fontSize: 11, marginBottom: 10 }}>Elige el tipo de mando para {GAMES.find(g => g.id === settings.game)?.title}</Text>
+            <View style={s.controllerModes}>
+              {[
+                { id: 'adapted', icon: 'gesture-tap-button', title: 'Adaptado', detail: 'Acciones del juego' },
+                { id: 'classic', icon: 'controller-classic', title: 'Switch clásico', detail: 'A/B/X/Y y sticks' },
+              ].map(mode => <Pressable key={mode.id} accessibilityRole="button" accessibilityState={{ selected: (settings.controllerMode || 'adapted') === mode.id }}
+                onPress={() => { haptic.select(); update({ controllerMode: mode.id, lastSlot: selectedPlayer }); onPick(selectedPlayer); }}
+                style={[s.controllerMode, (settings.controllerMode || 'adapted') === mode.id && s.controllerModeActive]}>
+                <MaterialCommunityIcons name={mode.icon} size={19} color={C.ink} />
+                <View style={{ flex: 1 }}><Text style={s.controllerModeTitle}>{mode.title}</Text><Text style={s.controllerModeDetail}>{mode.detail}</Text></View>
+                {(settings.controllerMode || 'adapted') === mode.id && <Text style={s.modeCheck}>✓</Text>}
+              </Pressable>)}
             </View>
-          </Animated.View>
+          </Animated.View> : <Animated.View style={[s.modeBlock, { opacity: fade2 }]}>
+            <Pressable accessibilityRole="button" onPress={() => { haptic.light(); onBackToGames?.(); }} style={s.backToGames}>
+              <Text style={s.backToGamesText}>‹ Cambiar juego</Text>
+            </Pressable>
+          </Animated.View>}
 
+          {selectedPlayer == null &&
           <Animated.View style={[s.playerBlock, { opacity: fade3 }]}>
-            <Text style={s.proSectionLabel}>Jugador</Text>
-            <View style={s.playerGrid}>
-              {[1, 2].map((n) => (
+            <ScrollView style={s.playersScroll} contentContainerStyle={s.playerGrid} showsVerticalScrollIndicator={false}>
+              {[1, 2, 3, 4].map((n) => (
                 <PlayerCard
                   key={n}
                   player={n}
@@ -451,8 +348,8 @@ export default function Picker({ layout, onLayout, onPick, onOpenSettings }) {
                   onLongPress={onOpenSettings}
                 />
               ))}
-            </View>
-          </Animated.View>
+            </ScrollView>
+          </Animated.View>}
         </View>
       </View>
     </View>
@@ -464,10 +361,21 @@ const s = StyleSheet.create({
   picker: {
     flex: 1,
     backgroundColor: C.bg,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 40,
+    paddingHorizontal: 18,
+    paddingTop: 10,
+    paddingBottom: 10,
   },
+  header: { height: 34, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  identity: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 7 },
+  identitySep: { color: C.inkDim, fontSize: 10 },
+  heading: { paddingTop: 10, paddingBottom: 12, flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 16 },
+  headingMain: { flex: 1, minWidth: 0 },
+  gameContext: { maxWidth: '48%', alignItems: 'flex-end', paddingBottom: 2 },
+  gameContextName: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  gameContextTitle: { color: C.ink, fontSize: 13, fontWeight: '800', textAlign: 'right' },
+  headingKicker: { color: C.inkDim, fontSize: 9, letterSpacing: 2.4, fontWeight: '800' },
+  headingTitle: { color: C.ink, fontSize: 27, fontWeight: '900', marginTop: 3 },
+  headingSubtitle: { color: C.inkDim, fontSize: 11, marginTop: 2 },
   title: { color: C.ink, fontSize: 30, fontWeight: '800', letterSpacing: -0.5 },
   subtitle: { color: C.inkDim, fontSize: 12, marginTop: 6, marginBottom: 18 },
   sectionLabel: {
@@ -513,19 +421,12 @@ const s = StyleSheet.create({
   },
   pickerContent: {
     flex: 1,
-    flexDirection: 'row',
-    paddingHorizontal: 32,
-    paddingVertical: 20,
-    gap: 28,
-  },
-  pickerLeft: {
-    width: 230,
-    justifyContent: 'space-between',
+    flexDirection: 'column',
   },
   pickerRight: {
     flex: 1,
-    justifyContent: 'center',
-    gap: 18,
+    justifyContent: 'flex-start',
+    gap: 10,
   },
   brandKicker: {
     color: 'rgba(255,255,255,0.55)',
@@ -612,10 +513,17 @@ const s = StyleSheet.create({
   batteryText: {
     color: C.inkDim,
     fontSize: 11,
-    marginTop: 6,
+    marginTop: 0,
     fontVariant: ['tabular-nums'],
   },
   modeBlock: {},
+  backToGames: { alignSelf: 'flex-start', minHeight: 42, justifyContent: 'center', marginBottom: 8, paddingHorizontal: 16, borderRadius: 13, backgroundColor: C.chip, borderWidth: 1, borderColor: '#3b4150' },
+  backToGamesText: { color: C.ink, fontSize: 14, fontWeight: '800' },
+  controllerModes: { flexDirection: 'row', gap: 8 },
+  controllerMode: { flex: 1, minHeight: 68, backgroundColor: 'rgba(255,255,255,0.04)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.10)', borderRadius: 12, padding: 9, flexDirection: 'row', alignItems: 'center', gap: 7 },
+  controllerModeActive: { backgroundColor: 'rgba(255,255,255,0.10)', borderColor: 'rgba(255,255,255,0.32)' },
+  controllerModeIcon: { fontSize: 18 }, controllerModeTitle: { color: '#fff', fontSize: 11, fontWeight: '800' },
+  controllerModeDetail: { color: 'rgba(255,255,255,0.50)', fontSize: 9, marginTop: 3 }, modeCheck: { color: '#5ad07a', fontWeight: '900' },
   proSectionLabel: {
     color: 'rgba(255,255,255,0.4)',
     fontSize: 10,
@@ -692,14 +600,27 @@ const s = StyleSheet.create({
     borderRadius: 10,
   },
 
-  playerBlock: {},
+  playerBlock: { flex: 1, minHeight: 0 },
+  playersScroll: { flex: 1 },
   playerGrid: {
     flexDirection: 'row',
-    gap: 14,
+    flexWrap: 'wrap',
+    gap: 8,
+    width: '100%',
+    paddingBottom: 8,
   },
   playerCardCol: {
-    flex: 1,
+    width: '48.5%',
   },
+  playerTile: { minHeight: 88, flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 18, backgroundColor: '#151922', borderWidth: 1 },
+  playerTileNumber: { width: 42, height: 42, borderRadius: 13, justifyContent: 'center', alignItems: 'center' },
+  playerTileNumberText: { fontSize: 15, fontWeight: '900' },
+  playerTileCopy: { flex: 1, minWidth: 0, gap: 4 },
+  playerTileName: { color: C.ink, fontSize: 12, fontWeight: '800' },
+  playerTileSub: { color: C.inkDim, fontSize: 9 },
+  playerStatus: { position: 'absolute', right: 9, bottom: 7, flexDirection: 'row', alignItems: 'center', gap: 4 },
+  playerFree: { opacity: 0.9 }, playerOccupied: { opacity: 1 },
+  playerArrow: { fontSize: 24, fontWeight: '600', marginLeft: -4 },
   playerCardWrap: {
     position: 'relative',
   },
@@ -721,7 +642,7 @@ const s = StyleSheet.create({
     borderRadius: 20,
     paddingVertical: 14,
     paddingHorizontal: 18,
-    height: 110,
+    height: 64,
     justifyContent: 'space-between',
     overflow: 'hidden',
     position: 'relative',
@@ -803,18 +724,12 @@ const s = StyleSheet.create({
 
   // Botón de ajustes (top-right)
   gearBtn: {
-    position: 'absolute',
-    top: 14,
-    right: 16,
-    zIndex: 10,
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 32,
+    height: 32,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.05)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.10)',
+    backgroundColor: C.chip,
   },
-  gearText: { color: 'rgba(255,255,255,0.7)', fontSize: 18, lineHeight: 21 },
+  gearText: { color: C.ink, fontSize: 16 },
 });

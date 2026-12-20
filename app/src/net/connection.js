@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Constants from 'expo-constants';
 import { haptic } from '../haptics';
 import { useSettings } from '../store/settings';
 
-export const SERVER_PORT = 3001;
+export const SERVER_PORT = Number(process.env.EXPO_PUBLIC_CONTROLLER_PORT) || 3003;
 const PING_INTERVAL_MS = 2000;
 
 // Prioridad: host manual (settings.host, escrito en el Picker) →
@@ -45,6 +45,7 @@ const INITIAL_SERVER_INFO = {
 export function useConnection(player, profile, opts) {
   const wsRef = useRef(null);
   const [status, setStatus] = useState('conectando');
+  const [session, setSession] = useState(0);
   const [rtt, setRtt] = useState(null);
   const [serverInfo, setServerInfo] = useState(INITIAL_SERVER_INFO);
   const rttRef = useRef(null); // valor crudo del EMA (sin redondear)
@@ -153,6 +154,7 @@ export function useConnection(player, profile, opts) {
       socket.onopen = () => {
         if (active) {
           setStatus('conectado');
+          setSession(value => value + 1);
           haptic.light();
           sendConfig();
           sendPing();
@@ -196,12 +198,12 @@ export function useConnection(player, profile, opts) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [name, themeId, engage, release, motion, orientation]);
 
-  const send = (obj) => {
+  const send = useCallback((obj) => {
     const ws = wsRef.current;
     if (ws && ws.readyState === 1) {
       try { ws.send(JSON.stringify(obj)); } catch {}
     }
-  };
+  }, []);
 
-  return { status, send, rtt, serverInfo };
+  return { status, send, rtt, serverInfo, session };
 }

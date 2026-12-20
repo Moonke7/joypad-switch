@@ -84,6 +84,17 @@ button {
 }
 
 /* ═══ Picker ═══════════════════════════════════════════ */
+.game-picker { position: relative; display: flex; align-items: center; gap: 12px; color: var(--ink-dim); }
+.game-picker select { background: var(--chip); color: var(--ink); border: 1px solid var(--ring); border-radius: 10px; padding: 8px; font-size: 14px; }
+.pad[data-game="smash"] .pad-body { display: none; }
+.smash-surface { flex: 1; position: relative; overflow: hidden; margin: 6px; min-height: 0; border-radius: 16px; background: linear-gradient(90deg, #111720 50%, #1b2330 50%); touch-action: none; }
+.smash-surface > * { pointer-events: none; }
+.smash-hint { position: absolute; width: 50%; top: 42%; text-align: center; white-space: pre-line; color: var(--ink-dim); font-size: 13px; line-height: 1.8; }
+.smash-action { position: absolute; display: flex; align-items: center; justify-content: center; white-space: pre-line; text-align: center; background: #303c50; border: 2px solid #4b5b76; font-size: 12px; font-weight: 800; }
+.smash-action.pressed { background: var(--accent-r); color: #10141c; border-color: white; }
+.smash-thumb { position: absolute; width: 46px; height: 46px; border-radius: 50%; background: var(--accent-l); transform: translate(-50%, -50%); }
+.face-btn { white-space: pre-line; font-size: 11px !important; text-align: center; }
+.pad:is([data-player="3"], [data-player="4"]) :is(.dpad, .stick-zone-r, .sym-capture, .corner-home, [data-tkey="sl"], [data-tkey="sr"]) { display: none; }
 .picker {
   position: fixed;
   inset: 0;
@@ -130,8 +141,10 @@ button {
 }
 
 .cards {
-  display: flex;
-  gap: 16px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  width: min(800px, 100%);
+  gap: 10px;
   z-index: 1;
 }
 .card {
@@ -139,8 +152,8 @@ button {
   flex-direction: column;
   align-items: center;
   gap: 7px;
-  min-width: 196px;
-  padding: 16px 20px 13px;
+  min-width: 0;
+  padding: 12px 8px;
   border-radius: 22px;
   background: rgba(255, 255, 255, 0.04);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 0 0 1px rgba(255, 255, 255, 0.09), 0 10px 26px rgba(0, 0, 0, 0.45);
@@ -150,6 +163,14 @@ button {
 .card.last { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 0 0 2px var(--card-accent, var(--accent-l)), 0 10px 26px rgba(0, 0, 0, 0.45); }
 .card[data-player="1"] { --card-accent: var(--accent-l); }
 .card[data-player="2"] { --card-accent: var(--accent-r); }
+.card[data-player="3"] { --card-accent: #1edc00; }
+.card[data-player="4"] { --card-accent: #ffd400; }
+@media (orientation: portrait) { .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-height: 430px) {
+  .picker { gap: 8px; }
+  .card-joys { display: none !important; }
+  .brand-title { font-size: 26px; }
+}
 
 .card-joys { display: flex; gap: 5px; }
 .mini-joy { width: 26px; height: 42px; }
@@ -264,6 +285,10 @@ button {
 }
 .pad[data-player="1"] { --pa: var(--accent-l); }
 .pad[data-player="2"] { --pa: var(--accent-r); }
+.pad[data-player="3"] { --pa: #1edc00; }
+.pad[data-player="4"] { --pa: #ffd400; }
+.pad[data-game="smash"] .banner { position: relative; top: auto; flex: 0 0 auto; display: none; }
+.pad[data-game="smash"] .banner.show { display: block; }
 
 .topbar {
   height: 42px;
@@ -890,3 +915,28 @@ button {
   .topbar { height: 38px; }
   .banner { top: 38px; }
 }
+
+/* Mando de carreras: conservar el diseño anterior con accesos claros. */
+.stick-zone, .dpad,
+.corner-minus, .corner-plus, .corner-capture, .corner-home,
+.trigger-bar .tseg:not(:is([data-tkey="r"], [data-tkey="zl"])) { display: none !important; }
+.stick-zone-l { display: block !important; top: 50%; left: 50%; transform: translate(-50%, -50%); }
+.stick-zone-r { display: none !important; }
+.pad.gyro-on .stick-zone-l { opacity: 0.28; pointer-events: none; }
+.trigger-bar { background: transparent !important; box-shadow: none !important; }
+.trigger-bar .tseg[data-tkey="r"] {
+  display: grid !important; position: fixed; left: 22px; bottom: 24px;
+  width: 105px; height: 48px; border-radius: 18px; font-size: 12px;
+  background: linear-gradient(180deg, var(--l0), var(--l2));
+  box-shadow: 0 4px 12px #0008;
+}
+.trigger-bar .tseg[data-tkey="zl"] {
+  display: grid !important; position: fixed; left: 138px; bottom: 24px;
+  width: 105px; height: 48px; border-radius: 18px; font-size: 12px;
+  background: linear-gradient(180deg, var(--l0), var(--l2));
+}
+.face { top: 50% !important; right: 22px !important; left: auto !important;
+  bottom: auto !important; transform: translateY(-50%) scale(1.16); }
+#btn-motion { font-size: 0; min-width: 68px; }
+#btn-motion::after { content: "GIRO"; font-size: 11px; }
+#btn-motion.on::after { content: "GIRO ✓"; }

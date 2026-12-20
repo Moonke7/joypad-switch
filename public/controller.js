@@ -7,22 +7,45 @@
 
 import { THEMES, DEFAULT_THEME, applyTheme } from "./themes.js";
 import { haptic, setHapticMode, initHaptics } from "./haptics.js";
+import { createShakeDetector } from "./shake.js";
+import { createFlatDriftDetector } from "./flat-drift.js";
+import { GAME_ACTIONS, smashLayout, createSmashInput } from "/controls/game-controls.js";
+import { createTouchSurface } from "/controls/touch-surface.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const PLAYER_IDS = [1, 2, 3, 4];
+
+for (const n of [3, 4]) {
+  const card = $('[data-player="2"]').cloneNode(true);
+  card.dataset.player = String(n);
+  $('.card-player', card).textContent = `PLAYER ${n}`;
+  for (const attr of ['data-card-name', 'data-card-dot', 'data-card-status']) {
+    $(`[${attr}]`, card).setAttribute(attr, String(n));
+  }
+  $('.cards').append(card);
+  const row = $('#name-2').parentElement.cloneNode(true);
+  $('label', row).htmlFor = `name-${n}`;
+  $('label', row).textContent = `Player ${n}`;
+  $('input', row).id = `name-${n}`;
+  $('#name-2').parentElement.parentElement.append(row);
+}
 
 // ─── Ajustes persistidos ────────────────────────────────────────────────────
 const SETTINGS_KEY = "cspm-pwa-settings-v1";
 const LEGACY_PLAYER_KEY = "switchpad.player";
 
 const DEFAULT_SETTINGS = {
-  player: null, // último slot usado (1|2)
-  names: { 1: "Chocorramito 1", 2: "Chocorramito 2" },
+  player: null,
+  game: 'kart',
+  names: { 1: "Jugador 1", 2: "Jugador 2", 3: "Jugador 3", 4: "Jugador 4" },
   theme: DEFAULT_THEME,
   engage: 0.55,
   release: 0.4,
   swapAB: false,
+  shakeItem: true,
+  tiltDrift: true,
   haptics: "normal", // off | suave | normal | fuerte
 };
 
@@ -38,14 +61,17 @@ function loadSettings() {
   s.engage = clamp(Number(s.engage) || 0.55, 0.3, 0.9);
   s.release = clamp(Number(s.release) || 0.4, 0.1, s.engage - 0.05);
   s.swapAB = !!s.swapAB;
+  s.shakeItem = s.shakeItem !== false;
+  s.tiltDrift = s.tiltDrift !== false;
   if (!["off", "suave", "normal", "fuerte"].includes(s.haptics)) s.haptics = "normal";
-  if (s.player !== 1 && s.player !== 2) {
+  if (!PLAYER_IDS.includes(s.player)) {
     // migración desde la PWA v1
     const legacy = Number(localStorage.getItem(LEGACY_PLAYER_KEY));
     s.player = legacy === 1 || legacy === 2 ? legacy : null;
   }
-  for (const n of [1, 2]) {
-    if (typeof s.names[n] !== "string" || !s.names[n].trim()) s.names[n] = `Chocorramito ${n}`;
+  s.game = s.game === 'smash' ? 'smash' : 'kart';
+  for (const n of PLAYER_IDS) {
+    if (typeof s.names[n] !== "string" || !s.names[n].trim()) s.names[n] = `Jugador ${n}`;
     s.names[n] = s.names[n].slice(0, 14);
   }
   return s;
@@ -277,7 +303,7 @@ function bannerMessage() {
     return "El teclado nativo no cargó en el Mac — mira la Terminal (modo log)";
   }
   if (state.focusOk === false) {
-    return "Ryujinx no tiene el foco — haz click en su ventana";
+    return "Haz click en la ventana del juego en el Mac antes de jugar";
   }
   return null;
 }
@@ -354,7 +380,8 @@ function applyFaceLayout() {
   $$(".face-btn", elPad).forEach((el) => {
     if (typeof el._forceRelease === "function") el._forceRelease();
     el.dataset.key = layout[el.dataset.pos];
-    el.textContent = layout[el.dataset.pos].toUpperCase();
+    el.textContent = GAME_ACTIONS.kart[layout[el.dataset.pos]];
+    el.setAttribute('aria-label', el.textContent);
   });
 }
 
@@ -535,7 +562,8 @@ function createDpad(surface) {
 // ENTRA deslizando activa el segmento, y se puede rodar L↔ZL sin levantar.
 const triggerSegs = $$(".tseg", elPad).map((el) => ({
   el,
-  key: el.dataset.tkey,
+  // El botón visible R usa L (objeto en Mario Kart) para ambos jugadores.
+  key: el.dataset.sendKey || el.dataset.tkey,
   rect: null,
   count: 0,
 }));
@@ -639,6 +667,7 @@ function releaseAllTriggers() {
 // d:false que emiten releaseAllTriggers/_forceRelease son inofensivos (el
 // server ignora releases de teclas no presionadas).
 function resetLocalControls() {
+  clearTiltDrift();
   releaseAllTriggers();
   $$(".face-btn, .sym-btn", elPad).forEach((el) => {
     if (typeof el._forceRelease === "function") el._forceRelease();
@@ -655,13 +684,79 @@ const G_TO_CM = -9.80665;
 const MOTION_MIN_INTERVAL_MS = 14; // ~70Hz máx (margen bajo el rate limit)
 
 let motionHandler = null;
+let motionAccessGranted = false;
+let orientationHandler = null;
+let tiltCenter = 0;
 let lastMotionTs = 0;
 const motionDebug = { ax: null, ay: null, az: null };
+const shakeDetector = createShakeDetector();
+const flatDriftDetector = createFlatDriftDetector();
+let driftSocket = null;
+let driftSafetyTimer = null;
+
+function clearTiltDrift() {
+  clearTimeout(driftSafetyTimer);
+  if (driftSocket && driftSocket === ws) send({ t: "btn", k: "r", d: false });
+  driftSocket = null;
+  flatDriftDetector.reset();
+}
+
+function processTiltDrift(e, now) {
+  if (settings.game !== 'kart' || !settings.tiltDrift || !padVisible() || settingsOpen() ||
+      document.visibilityState !== "visible" || state.wsStatus !== "open") {
+    clearTiltDrift();
+    return;
+  }
+  const vector = a => a ? [a.x, a.y, a.z] : null;
+  const active = flatDriftDetector.update(now, vector(e.accelerationIncludingGravity), vector(e.acceleration));
+  if (driftSocket && (driftSocket !== ws || !active)) {
+    if (driftSocket === ws) send({ t: "btn", k: "r", d: false });
+    driftSocket = null;
+  }
+  clearTimeout(driftSafetyTimer);
+  if (active) {
+    if (!driftSocket) {
+      driftSocket = ws;
+      send({ t: "btn", k: "r", d: true });
+    }
+    // No dejar el derrape pegado si el sensor deja de emitir eventos.
+    driftSafetyTimer = setTimeout(clearTiltDrift, 450);
+  }
+}
+let shakeReleaseTimer = null;
+let shakeSocket = null;
+
+function releaseShakeItem() {
+  clearTimeout(shakeReleaseTimer);
+  shakeReleaseTimer = null;
+  if (shakeSocket === ws) send({ t: "btn", k: "zl", d: false });
+  shakeSocket = null;
+}
+
+function processShake(e, now) {
+  if (settings.game !== 'kart' || !settings.shakeItem || !padVisible() || settingsOpen() ||
+      document.visibilityState !== "visible" || state.wsStatus !== "open") {
+    shakeDetector.reset();
+    return;
+  }
+  const vector = a => a ? [a.x, a.y, a.z] : null;
+  if (!shakeDetector.update(now, vector(e.acceleration), vector(e.accelerationIncludingGravity))) return;
+  // ZL también usa el objeto y no interfiere con el botón R táctil (L).
+  shakeSocket = ws;
+  send({ t: "btn", k: "zl", d: true });
+  shakeReleaseTimer = setTimeout(releaseShakeItem, 120);
+  haptic("medium");
+}
 
 function onDeviceMotion(e) {
   const now = performance.now();
   if (now - lastMotionTs < MOTION_MIN_INTERVAL_MS) return;
   lastMotionTs = now;
+  processShake(e, now);
+  processTiltDrift(e, now);
+  // Agitar usa el acelerómetro aun con GIRO apagado, sin enviar dirección
+  // ni datos DSU al emulador en ese caso.
+  if (!state.motionOn) return;
   const acc = e.accelerationIncludingGravity;
   if (!acc) return;
   const rot = e.rotationRate;
@@ -677,14 +772,70 @@ function onDeviceMotion(e) {
   send({ t: "motion", gx, gy, gz, ax, ay, az, ts: Math.round(now * 1000) });
 }
 
-function stopMotion() {
-  if (motionHandler) {
+function syncMotionListener() {
+  const needed = settings.game === 'kart' && motionAccessGranted && padVisible() && (state.motionOn || settings.shakeItem || settings.tiltDrift);
+  if (needed && !motionHandler) {
+    lastMotionTs = 0;
+    shakeDetector.reset();
+    motionHandler = onDeviceMotion;
+    window.addEventListener("devicemotion", motionHandler);
+  } else if (!needed && motionHandler) {
     window.removeEventListener("devicemotion", motionHandler);
     motionHandler = null;
+    clearTiltDrift();
+    releaseShakeItem();
+    shakeDetector.reset();
+  }
+}
+
+function stopMotion() {
+  if (orientationHandler) {
+    window.removeEventListener("deviceorientation", orientationHandler);
+    orientationHandler = null;
+    send({ t: "stick", s: "L", x: 0, y: 0 });
   }
   state.motionOn = false;
+  syncMotionListener();
   motionDebug.ax = motionDebug.ay = motionDebug.az = null;
   elBtnMotion.classList.remove("on");
+  elPad.classList.remove("gyro-on");
+  elBtnMotion.setAttribute("aria-pressed", "false");
+}
+
+async function requestMotionAccess() {
+  if (motionAccessGranted) return true;
+  // iOS BLOQUEA los sensores de movimiento en páginas http (contexto no
+  // seguro): requestPermission ni existe y devicemotion jamás dispara.
+  // Antes el botón se encendía y no pasaba nada — mejor decir la verdad.
+  if (!window.isSecureContext) {
+    flashBanner("Los controles por movimiento necesitan HTTPS. Abre el enlace seguro del Mac.");
+    return false;
+  }
+  if (typeof DeviceMotionEvent === "undefined") {
+    flashBanner("Este navegador no ofrece sensores de movimiento.");
+    return false;
+  }
+  // iOS exige pedir permiso dentro de un gesto del usuario
+  try {
+    if (typeof DeviceMotionEvent !== "undefined" &&
+        typeof DeviceMotionEvent.requestPermission === "function") {
+      const res = await DeviceMotionEvent.requestPermission();
+      if (res !== "granted") {
+        flashBanner("Permiso de movimiento denegado — actívalo en Ajustes de Safari");
+        return false;
+      }
+    }
+  } catch {
+    flashBanner("No se pudo pedir el permiso de movimiento");
+    return false;
+  }
+  motionAccessGranted = true;
+  return true;
+}
+
+async function startControllerSensors() {
+  if (settings.game !== 'kart' || !(settings.shakeItem || settings.tiltDrift) || !padVisible()) return;
+  if (await requestMotionAccess()) syncMotionListener();
 }
 
 async function toggleMotion() {
@@ -694,31 +845,28 @@ async function toggleMotion() {
     sendConfig();
     return;
   }
-  // iOS BLOQUEA los sensores de movimiento en páginas http (contexto no
-  // seguro): requestPermission ni existe y devicemotion jamás dispara.
-  // Antes el botón se encendía y no pasaba nada — mejor decir la verdad.
-  if (!window.isSecureContext) {
-    flashBanner("iOS bloquea el giroscopio en la versión web (necesita HTTPS) — para jugar con giro usa la app nativa");
-    return;
-  }
-  // iOS exige pedir permiso dentro de un gesto del usuario
-  try {
-    if (typeof DeviceMotionEvent !== "undefined" &&
-        typeof DeviceMotionEvent.requestPermission === "function") {
-      const res = await DeviceMotionEvent.requestPermission();
-      if (res !== "granted") {
-        flashBanner("Permiso de movimiento denegado — actívalo en Ajustes de Safari");
-        return;
-      }
-    }
-  } catch {
-    flashBanner("No se pudo pedir el permiso de movimiento");
-    return;
-  }
+  if (!await requestMotionAccess() || !padVisible()) return;
   state.motionOn = true;
-  motionHandler = onDeviceMotion;
-  window.addEventListener("devicemotion", motionHandler);
+  elPad.classList.add("gyro-on");
+  // Giro del teléfono en su propio plano (eje alpha), como un volante.
+  // Se calibra la posición neutra al primer evento tras tocar GIRO.
+  syncMotionListener();
+  orientationHandler = (e) => {
+    if (e.alpha == null) return;
+    if (orientationHandler.center == null) orientationHandler.center = e.alpha;
+    // Delta circular para cruzar 0°/360° sin un salto brusco. Compensa la
+    // vibración del sensor con una zona muerta pequeña y alinea el giro
+    // antihorario (teléfono hacia la izquierda) con la dirección izquierda.
+    const raw = ((e.alpha - orientationHandler.center + 540) % 360) - 180;
+    const delta = Math.abs(raw) < 1 ? 0 : raw - Math.sign(raw);
+    // Sensibilidad ajustada para llegar a la zona de activación del stick
+    // (~0.55) con unos 3–4° de giro, para responder con un movimiento corto.
+    const steer = clamp(-delta / 5, -1, 1);
+    send({ t: "stick", s: "L", x: steer, y: 0 });
+  };
+  window.addEventListener("deviceorientation", orientationHandler);
   elBtnMotion.classList.add("on");
+  elBtnMotion.setAttribute("aria-pressed", "true");
   sendConfig();
 }
 
@@ -766,20 +914,89 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") {
     if (padVisible()) requestWakeLock();
     requestAnimationFrame(cacheTriggerRects);
+  } else {
+    clearTiltDrift();
+    releaseShakeItem();
+    shakeDetector.reset();
   }
 });
 
 // ─── Picker: tarjetas + /status cada 3s ─────────────────────────────────────
+const smashSurface = $('#smash-surface');
+const smashInput = createSmashInput(send);
+const smashRouter = createTouchSurface({
+  onStick(value) {
+    smashInput.touch(value ? { x: value.x, y: value.y } : null);
+    const thumb = $('.smash-thumb', smashSurface);
+    if (thumb) {
+      thumb.hidden = !value;
+      if (value) {
+        thumb.style.left = `${value.origin.x + value.x * 60}px`;
+        thumb.style.top = `${value.origin.y + value.y * 60}px`;
+      }
+    }
+  },
+  onButton(source, key, down) { smashInput.button(source, key, down); if (down) haptic('light'); },
+  onVisual(value) {
+    $$('[data-action]', smashSurface).forEach(b => b.classList.toggle('pressed', value.buttons.includes(b.dataset.action)));
+  },
+});
+controlResets.push(() => { smashRouter.clear(); smashInput.clear(); });
+function renderSmashSurface() {
+  smashRouter.clear();
+  const layout = smashLayout(smashSurface.clientWidth, smashSurface.clientHeight);
+  smashRouter.layout(layout);
+  smashSurface.replaceChildren();
+  const hint = document.createElement('div');
+  hint.className = 'smash-hint';
+  hint.textContent = 'MOVIMIENTO\nApoya el dedo y desliza';
+  smashSurface.append(hint);
+  for (const b of layout.buttons) {
+    const el = document.createElement('div');
+    el.className = 'smash-action';
+    el.dataset.action = b.id;
+    el.textContent = b.label;
+    Object.assign(el.style, { left: `${b.x}px`, top: `${b.y}px`, width: `${b.width}px`, height: `${b.height}px`, borderRadius: b.circle ? '50%' : '12px' });
+    if (GAME_ACTIONS.smash[b.id]) el.style.fontSize = `${Math.max(12, Math.min(20, b.width / 6, b.height / 3))}px`;
+    smashSurface.append(el);
+  }
+  const thumb = document.createElement('div');
+  thumb.className = 'smash-thumb';
+  thumb.hidden = true;
+  smashSurface.append(thumb);
+}
+smashSurface.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  if (state.wsStatus !== 'open' || settingsOpen()) return;
+  smashSurface.setPointerCapture(e.pointerId);
+  const rect = smashSurface.getBoundingClientRect();
+  smashRouter.start(e.pointerId, e.clientX - rect.left, e.clientY - rect.top);
+});
+smashSurface.addEventListener('pointermove', e => {
+  const rect = smashSurface.getBoundingClientRect();
+  smashRouter.move(e.pointerId, e.clientX - rect.left, e.clientY - rect.top);
+});
+for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  smashSurface.addEventListener(event, e => smashRouter.end(e.pointerId));
+}
+window.addEventListener('resize', () => { if (!smashSurface.hidden) renderSmashSurface(); });
+if (typeof ResizeObserver !== 'undefined') {
+  new ResizeObserver(() => { if (!smashSurface.hidden) renderSmashSurface(); }).observe(smashSurface);
+}
+const gameSelect = $('#game-select');
+gameSelect.value = settings.game;
+gameSelect.addEventListener('change', () => { settings.game = gameSelect.value; saveSettings(); });
+
 let statusTimer = null;
 
 function updateCardNames() {
-  for (const n of [1, 2]) {
+  for (const n of PLAYER_IDS) {
     $(`[data-card-name="${n}"]`).textContent = settings.names[n];
   }
 }
 
 function updateCards(data) {
-  for (const n of [1, 2]) {
+  for (const n of PLAYER_IDS) {
     const dot = $(`[data-card-dot="${n}"]`);
     const txt = $(`[data-card-status="${n}"]`);
     const p = data && data.players && data.players[n];
@@ -835,12 +1052,14 @@ function markLastCard() {
 
 // ─── Navegación de pantallas ────────────────────────────────────────────────
 function showPicker() {
+  resetLocalControls();
   wsClose();
   stopMotion();
   releaseAllTriggers();
   releaseWakeLock();
   state.player = null;
   elPad.hidden = true;
+  syncMotionListener();
   elPicker.hidden = false;
   elPad.removeAttribute("data-player");
   updateCardNames();
@@ -857,6 +1076,11 @@ function showPad(player) {
 
   elPicker.hidden = true;
   elPad.hidden = false;
+  elPad.dataset.game = settings.game;
+  $('#smash-surface').hidden = settings.game !== 'smash';
+  $('#btn-motion').hidden = settings.game === 'smash';
+  if (settings.game === 'smash') requestAnimationFrame(renderSmashSurface);
+  startControllerSensors();
   elPad.dataset.player = String(player);
 
   elPillName.textContent = settings.names[player];
@@ -880,6 +1104,7 @@ function showPad(player) {
 
 $$(".card", elPicker).forEach((card) => {
   card.addEventListener("click", () => {
+    if ($('[data-card-dot]', card).classList.contains('busy') && !window.confirm('Jugador ocupado. ¿Reemplazar su mando?')) return;
     haptic("medium");
     showPad(Number(card.dataset.player));
   });
@@ -1021,19 +1246,19 @@ function buildThemeGrid() {
 }
 
 function bindNames() {
-  for (const n of [1, 2]) {
+  for (const n of PLAYER_IDS) {
     const input = $(`#name-${n}`);
     input.value = settings.names[n];
     input.addEventListener("input", () => {
       settings.names[n] = input.value.slice(0, 14);
       if (state.player === n) {
-        elPillName.textContent = settings.names[n] || `Chocorramito ${n}`;
+        elPillName.textContent = settings.names[n] || `Jugador ${n}`;
       }
       updateCardNames();
     });
     input.addEventListener("change", () => {
       if (!settings.names[n].trim()) {
-        settings.names[n] = `Chocorramito ${n}`;
+        settings.names[n] = `Jugador ${n}`;
         input.value = settings.names[n];
       }
       if (state.player === n) elPillName.textContent = settings.names[n];
@@ -1045,6 +1270,35 @@ function bindNames() {
 }
 
 function bindSwap() {
+  const driftToggle = $("#drift-toggle");
+  const renderDrift = () => {
+    driftToggle.classList.toggle("on", settings.tiltDrift);
+    driftToggle.setAttribute("aria-checked", String(settings.tiltDrift));
+  };
+  renderDrift();
+  driftToggle.addEventListener("click", async () => {
+    settings.tiltDrift = !settings.tiltDrift;
+    clearTiltDrift();
+    saveSettings();
+    renderDrift();
+    if (settings.tiltDrift) await startControllerSensors();
+    syncMotionListener();
+  });
+  const shakeToggle = $("#shake-toggle");
+  const renderShake = () => {
+    shakeToggle.classList.toggle("on", settings.shakeItem);
+    shakeToggle.setAttribute("aria-checked", String(settings.shakeItem));
+  };
+  renderShake();
+  shakeToggle.addEventListener("click", async () => {
+    settings.shakeItem = !settings.shakeItem;
+    releaseShakeItem();
+    shakeDetector.reset();
+    saveSettings();
+    renderShake();
+    if (settings.shakeItem) await startControllerSensors();
+    syncMotionListener();
+  });
   const toggle = $("#swap-toggle");
   const render = () => {
     toggle.classList.toggle("on", settings.swapAB);
@@ -1098,6 +1352,7 @@ function stopMotionDebug() {
 }
 
 function openSettings() {
+  resetLocalControls();
   haptic("light");
   elSettings.hidden = false;
   startMotionDebug();
@@ -1179,11 +1434,8 @@ function init() {
   markLastCard();
 
   // arranque: directo al último slot usado, o al picker
-  if (settings.player === 1 || settings.player === 2) {
-    showPad(settings.player);
-  } else {
-    showPicker();
-  }
+  // Always show game + occupancy before connecting; never silently take over.
+  showPicker();
 }
 
 init();

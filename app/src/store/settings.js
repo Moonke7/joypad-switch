@@ -14,6 +14,8 @@ const DEFAULT_PROFILE = {
   stickCurve: 0.85,
   stickDeadzone: 0.18,
   stickFloating: true,
+  shakeItem: true,
+  tiltDrift: true,
   hapticLevel: 'normal',
   buttonScale: 1.0,
   swapAB: false,
@@ -27,6 +29,8 @@ export const DEFAULT_SETTINGS = {
   schema: 2,
   lastSlot: 1,
   lastLayout: 'full',
+  game: 'kart',
+  controllerMode: 'adapted',
   onboarded: false,
   // IP del Mac escrita a mano (Picker) — null ⇒ autodetección por hostUri.
   // Necesario fuera de Expo Go, donde Constants no trae hostUri.
@@ -34,6 +38,8 @@ export const DEFAULT_SETTINGS = {
   profiles: {
     1: { name: 'Chocorramito 1', ...DEFAULT_PROFILE },
     2: { name: 'Chocorramito 2', ...DEFAULT_PROFILE },
+    3: { name: 'Jugador 3', ...DEFAULT_PROFILE, themeId: 'pinkGreen' },
+    4: { name: 'Jugador 4', ...DEFAULT_PROFILE, themeId: 'arms' },
   },
 };
 
@@ -43,9 +49,13 @@ function mergeWithDefaults(stored) {
   return {
     ...DEFAULT_SETTINGS,
     ...stored,
+    game: ['kart', 'smash', 'jamboree', 'hello-kitty', 'sanrio'].includes(stored.game) ? stored.game : 'kart',
+    controllerMode: stored.controllerMode === 'classic' ? 'classic' : 'adapted',
     profiles: {
       1: { name: 'Chocorramito 1', ...DEFAULT_PROFILE, ...(stored.profiles?.[1] || {}) },
       2: { name: 'Chocorramito 2', ...DEFAULT_PROFILE, ...(stored.profiles?.[2] || {}) },
+      3: { name: 'Jugador 3', ...DEFAULT_PROFILE, themeId: 'pinkGreen', ...(stored.profiles?.[3] || {}) },
+      4: { name: 'Jugador 4', ...DEFAULT_PROFILE, themeId: 'arms', ...(stored.profiles?.[4] || {}) },
     },
   };
 }

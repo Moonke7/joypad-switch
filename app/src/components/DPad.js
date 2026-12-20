@@ -100,11 +100,13 @@ export default function DPad({ send, variant = 'vertical' }) {
         .runOnJS(true)
         .onTouchesDown((e, manager) => {
           manager.activate();
-          if (e.allTouches.length > 0) apply(resolveTouch(e.allTouches[0]));
+          const touches = e.allTouches ?? [];
+          if (touches.length > 0) apply(resolveTouch(touches[0]));
         })
         .onTouchesMove((e) => {
           // REPROCESAR en cada move → rolling sin levantar el pulgar
-          if (e.allTouches.length > 0) apply(resolveTouch(e.allTouches[0]));
+          const touches = e.allTouches ?? [];
+          if (touches.length > 0) apply(resolveTouch(touches[0]));
         })
         .onTouchesUp((e, manager) => {
           // levantar cualquier dedo suelta todo (el d-pad es de un pulgar)

@@ -30,13 +30,16 @@
       <div class="brand-title">SUPER PRO MAX</div>
     </header>
 
+    <label class="game-picker">Juego
+      <select id="game-select" aria-label="Juego"><option value="kart">🏎 Mario Kart</option><option value="smash">🥊 Super Smash</option></select>
+    </label>
     <div class="cards">
       <button class="card" type="button" data-player="1">
         <span class="card-joys" aria-hidden="true">
           <span class="mini-joy mini-l"></span><span class="mini-joy mini-r"></span>
         </span>
         <span class="card-player">PLAYER 1</span>
-        <span class="card-name" data-card-name="1">Chocorramito 1</span>
+        <span class="card-name" data-card-name="1">Jugador 1</span>
         <span class="card-status"><span class="dot" data-card-dot="1"></span><span data-card-status="1">Buscando…</span></span>
       </button>
       <button class="card" type="button" data-player="2">
@@ -44,12 +47,12 @@
           <span class="mini-joy mini-l"></span><span class="mini-joy mini-r"></span>
         </span>
         <span class="card-player">PLAYER 2</span>
-        <span class="card-name" data-card-name="2">Chocorramito 2</span>
+        <span class="card-name" data-card-name="2">Jugador 2</span>
         <span class="card-status"><span class="dot" data-card-dot="2"></span><span data-card-status="2">Buscando…</span></span>
       </button>
     </div>
 
-    <p class="picker-hint">En el iPhone: Compartir → «Agregar a pantalla de inicio» para jugar a pantalla completa.</p>
+    <p class="picker-hint">Cada celular elige un jugador distinto. En iPhone: Compartir → «Agregar a pantalla de inicio».</p>
   </section>
 
   <!-- ═══ Pad (layout Pareja, edge-to-edge) ════════════ -->
@@ -61,7 +64,7 @@
         <span class="leds" aria-hidden="true">
           <span class="led" data-led="1"></span><span class="led" data-led="2"></span><span class="led" data-led="3"></span><span class="led" data-led="4"></span>
         </span>
-        <span class="pill-name" id="pill-name">CHOCORRAMITO 1</span>
+        <span class="pill-name" id="pill-name">JUGADOR 1</span>
       </div>
 
       <div class="topbar-right">
@@ -76,11 +79,12 @@
 
     <div id="banner" class="banner" aria-live="polite"></div>
 
+    <div id="smash-surface" class="smash-surface" hidden aria-label="Mando Super Smash"></div>
     <div class="pad-body">
       <!-- Joy-Con izquierdo -->
       <div class="joycon joycon-l">
         <div class="trigger-bar trigger-bar-l" id="tbar-l">
-          <div class="tseg" data-tkey="zl">ZL</div>
+          <div class="tseg" data-tkey="zl" data-send-key="r" aria-label="Derrapar: R">↝ Derrapar · R</div>
           <div class="tseg" data-tkey="l">L</div>
           <div class="tseg" data-tkey="sl">SL</div>
         </div>
@@ -106,7 +110,7 @@
       <div class="joycon joycon-r">
         <div class="trigger-bar trigger-bar-r" id="tbar-r">
           <div class="tseg" data-tkey="sr">SR</div>
-          <div class="tseg" data-tkey="r">R</div>
+          <div class="tseg" data-tkey="r" data-send-key="l" aria-label="Objeto: L">◆ Objeto · L</div>
           <div class="tseg" data-tkey="zr">ZR</div>
         </div>
 
@@ -184,6 +188,16 @@
 
         <section class="set-section">
           <h3>Botones</h3>
+          <div class="set-row">
+            <span class="set-label">Derrapar con pantalla plana</span>
+            <button id="drift-toggle" class="toggle" type="button" role="switch" aria-label="Derrapar con pantalla plana" aria-checked="true"><span class="toggle-knob"></span></button>
+          </div>
+          <p class="set-hint">Siempre con el teléfono de lado: pantalla plana como una mesa para mantener el derrape; levántala hacia ti para soltarlo. Funciona con GIRO encendido o apagado.</p>
+          <div class="set-row">
+            <span class="set-label">Agitar para usar objeto</span>
+            <button id="shake-toggle" class="toggle" type="button" role="switch" aria-label="Agitar para usar objeto" aria-checked="true"><span class="toggle-knob"></span></button>
+          </div>
+          <p class="set-hint">Funciona con GIRO encendido o apagado. Sacude el teléfono de ida y vuelta para usar un objeto; hay una pausa de 1,2 segundos entre activaciones.</p>
           <div class="set-row">
             <span class="set-label">Intercambiar A/B · X/Y</span>
             <button id="swap-toggle" class="toggle" type="button" role="switch" aria-checked="false"><span class="toggle-knob"></span></button>

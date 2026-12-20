@@ -167,7 +167,7 @@ function ToggleRow({ label, value, accent, onChange }) {
 // seguir a ese perfil, no al que se esté editando.
 export default function Settings({ initialSlot = 1, activePlayer = null, onClose }) {
   const { settings, updateProfile } = useSettings();
-  const [slot, setSlot] = useState(initialSlot === 2 ? 2 : 1);
+  const [slot, setSlot] = useState([1, 2, 3, 4].includes(initialSlot) ? initialSlot : 1);
   // Muestra en vivo del acelerómetro — solo existe con GIRO activo en el Pad
   const motionSample = useMotionSample();
   const profile = settings.profiles[slot];
@@ -262,7 +262,7 @@ export default function Settings({ initialSlot = 1, activePlayer = null, onClose
         </Pressable>
         <Text style={s.title}>AJUSTES</Text>
         <View style={s.slotRow}>
-          {[1, 2].map((n) => {
+          {[1, 2, 3, 4].map((n) => {
             const p = settings.profiles[n];
             const t = resolveTheme(p.themeId);
             const a = n === 1 ? t.accentL : t.accentR;
@@ -270,6 +270,7 @@ export default function Settings({ initialSlot = 1, activePlayer = null, onClose
             return (
               <Pressable
                 key={n}
+                accessibilityLabel={`Jugador ${n}: ${p.name}`}
                 onPress={() => {
                   haptic.select();
                   setSlot(n);
@@ -278,7 +279,7 @@ export default function Settings({ initialSlot = 1, activePlayer = null, onClose
               >
                 <View style={[s.slotDot, { backgroundColor: a }]} />
                 <Text style={[s.slotChipText, active && { color: '#fff' }]} numberOfLines={1}>
-                  {p.name.toUpperCase()}
+                  P{n}
                 </Text>
                 {active && <Text style={[s.slotCaret, { color: a }]}>▾</Text>}
               </Pressable>
@@ -349,16 +350,16 @@ export default function Settings({ initialSlot = 1, activePlayer = null, onClose
               accent={accent}
               onChange={onRelease}
             />
-            <ToggleRow
-              label="Stick flotante"
-              value={profile.stickFloating}
-              accent={accent}
-              onChange={(v) => updateProfile(slot, { stickFloating: v })}
-            />
+            <Text style={s.rowLabel}>Joystick flotante en toda la mitad izquierda: cada toque define su centro.</Text>
           </View>
 
           <SectionLabel>Botones</SectionLabel>
           <View style={s.card}>
+            <ToggleRow label="Agitar para usar objeto" value={profile.shakeItem} accent={accent}
+              onChange={v => updateProfile(slot, { shakeItem: v })} />
+            <ToggleRow label="Pantalla plana para derrapar" value={profile.tiltDrift} accent={accent}
+              onChange={v => updateProfile(slot, { tiltDrift: v })} />
+            <Text style={s.rowLabel}>Ambos gestos funcionan con GIRO encendido o apagado.</Text>
             <Text style={s.rowLabel}>Háptica</Text>
             <View style={s.chipRow}>
               {HAPTIC_LEVELS.map((lvl) => {
