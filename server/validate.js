@@ -1,3 +1,5 @@
+import { BlockList, isIP } from "node:net";
+
 // Validación de mensajes WebSocket. Un mensaje inválido se descarta en
 // silencio (devuelve null) — nunca debe tumbar el server ni llegar a nut-js.
 
@@ -98,15 +100,30 @@ export function makeRateLimiter(maxPerSec = 300) {
   };
 }
 
-// Solo aceptamos clientes de la LAN (RFC1918 / loopback / link-local).
+// Node compares binary addresses, including IPv4-mapped IPv6 variants.
+const local = new BlockList();
+for (const [address, prefix] of [
+  ["127.0.0.0", 8], ["10.0.0.0", 8], ["172.16.0.0", 12],
+  ["192.168.0.0", 16], ["169.254.0.0", 16],
+]) local.addSubnet(address, prefix);
+local.addAddress("::1", "ipv6");
+local.addSubnet("fc00::", 7, "ipv6");
+local.addSubnet("fe80::", 10, "ipv6");
+
 export function isPrivateAddress(ip) {
-  if (!ip) return false;
-  const v4 = ip.replace(/^::ffff:/i, "");
-  if (v4 === "127.0.0.1" || ip === "::1") return true;
-  if (/^10\./.test(v4)) return true;
-  if (/^192\.168\./.test(v4)) return true;
-  if (/^172\.(1[6-9]|2\d|3[01])\./.test(v4)) return true;
-  if (/^169\.254\./.test(v4)) return true; // link-local
-  if (/^fe80:/i.test(ip)) return true;
-  return false;
+  const family = isIP(ip);
+  return !!family && local.check(ip, family === 6 ? "ipv6" : "ipv4");
+}
+
+// A non-standard LAN may use addresses outside RFC1918. Only allow
+// individually verified phones for this process, never a whole public range.
+export function createClientFilter(extra = "") {
+  const trusted = new Set();
+  if (extra.trim()) {
+    for (const address of extra.split(",").map(value => value.trim())) {
+      if (isIP(address) !== 4) throw new Error("EDEN_PHONE_IPS requiere direcciones IPv4 completas separadas por comas");
+      trusted.add(address);
+    }
+  }
+  return ip => isPrivateAddress(ip) || trusted.has(ip);
 }

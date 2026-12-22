@@ -1,3 +1,5 @@
+import { configureEden } from "./eden-config.js";
+import { createEdenHeartbeat, createEdenPad, EDEN_MAP } from "./eden.js";
 import express from "express";
 import { WebSocketServer } from "ws";
 import { createServer } from "http";
@@ -13,15 +15,17 @@ import { dirname, join } from "path";
 import { createKeyboard } from "./keyboard.js";
 import { MAPPINGS } from "./mappings.js";
 import { createKeyQueue } from "./key-queue.js";
-import { validateMessage, makeRateLimiter, isPrivateAddress } from "./validate.js";
+import { validateMessage, makeRateLimiter, createClientFilter } from "./validate.js";
 import { createStickEngine } from "./stick-engine.js";
 import { createFocusWatcher } from "./focus.js";
 import { checkAccessibility, accessibilityStatus, printAccessibilityHelp, requestAccessibility } from "./accessibility.js";
 import { createDsuServer } from "./dsu/server.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
+const eden = process.argv.includes("--eden");
+const webHost = eden && process.env.EDEN_BIND === "127.0.0.1" ? "127.0.0.1" : "0.0.0.0";
 const BASE_PORT = Number(process.env.PORT) || 3001;
-const targetApp = process.env.TARGET_APP || "Ryujinx";
+const targetApp = eden ? "Eden" : process.env.TARGET_APP || "Ryujinx";
 let activePort = BASE_PORT; // puede subir si el puerto está ocupado (fallback)
 let shuttingDown = false;
 
@@ -34,6 +38,11 @@ const VERSION = (() => {
 })();
 
 const app = express();
+if (eden) {
+  const html = readFileSync(join(__dirname, "../public/index.html"), "utf8")
+    .replace('<html lang="es">', '<html lang="es" class="eden">');
+  app.get(["/", "/index.html"], (_req, res) => res.type("html").send(html));
+}
 app.use(express.static(join(__dirname, "..", "public")));
 // Pure touch/layout modules shared with the native client (no React code).
 for (const file of ["game-controls.js", "touch-surface.js", "floating-stick.js"]) {
@@ -52,7 +61,7 @@ const wss = new WebSocketServer({ server });
 // throw fatal ANTES de que el fallback de puerto (server.on('error')) actúe
 wss.on("error", () => {});
 
-const keyboard = await createKeyboard();
+const keyboard = eden ? { name: "Eden DSU", isNative: false } : await createKeyboard();
 console.log(`[server] keyboard backend: ${keyboard.name}`);
 
 const queue = createKeyQueue(keyboard);
@@ -61,10 +70,15 @@ let invalidMsgs = 0;
 // Motion (giroscopio iPhone → emuladores vía protocolo DSU/CemuHook).
 // DSU_OFF=1 lo desactiva; DSU_HOST=0.0.0.0 lo expone a la LAN (p.ej. para
 // un Dolphin/Cemu en otra máquina).
-const dsu = process.env.DSU_OFF === "1"
+const dsu = !eden && process.env.DSU_OFF === "1"
   ? null
   : createDsuServer({
-      host: process.env.DSU_HOST || "127.0.0.1",
+      onReady: eden ? () => server.listen(activePort, webHost) : undefined,
+      onError: eden ? (err) => {
+        console.error("Eden no pudo abrir el puerto DSU:", err.message);
+        process.exit(1);
+      } : undefined,
+      host: eden ? "127.0.0.1" : process.env.DSU_HOST || "127.0.0.1",
       port: Number(process.env.DSU_PORT) || 26760,
     });
 
@@ -78,6 +92,7 @@ const players = {
 function createPlayerState(num) {
   return {
     num,
+    pad: eden ? createEdenPad(dsu, num - 1) : null,
     connected: false,
     socket: null,
     name: null,
@@ -98,6 +113,10 @@ function displayName(p) {
 }
 
 function releaseAllForPlayer(p) {
+  if (eden) {
+    p.pad.neutralize();
+    return;
+  }
   const map = MAPPINGS[p.num];
   for (const btn of p.buttons) {
     const key = map.buttons[btn];
@@ -179,7 +198,7 @@ function applyConfig(p, msg) {
     // GIRO apagado → publicar un último sample con gyro a cero y soltar el
     // slot; si no, el emulador queda integrando el último gyro congelado
     // (drift continuo de cámara) y el slot reporta Connected para siempre.
-    if (msg.motion === false) dsu?.quiesceSlot(p.num - 1);
+    if (!eden && msg.motion === false) dsu?.quiesceSlot(p.num - 1);
   }
   if (msg.engage !== undefined || msg.release !== undefined || msg.angularHysteresis !== undefined) {
     p.stickEngines.L.configure(msg);
@@ -216,13 +235,15 @@ const focusWatcher = createFocusWatcher({
     broadcast({ t: "focus", ok: state.ok, app: state.app });
   },
 });
-focusWatcher.start();
+if (!eden) focusWatcher.start();
 
 // ── WebSocket ───────────────────────────────────────────────────────────────
+const acceptsClient = createClientFilter(eden ? process.env.EDEN_PHONE_IPS : "");
 wss.on("connection", (socket, req) => {
   const ip = req.socket.remoteAddress || "";
-  if (!isPrivateAddress(ip)) {
+  if (!acceptsClient(ip)) {
     console.warn(`[ws] conexión rechazada desde IP no privada: ${ip}`);
+    if (eden) console.warn("Comprueba que sea la IP Wi-Fi de tu celular antes de añadirla a EDEN_PHONE_IPS. Consulta README.es.md.");
     socket.close(1008, "solo LAN");
     return;
   }
@@ -240,11 +261,19 @@ wss.on("connection", (socket, req) => {
   // Sus handlers close/error comprueban identidad de socket y ya no tocarán
   // el estado del nuevo.
   if (p.connected && p.socket && p.socket !== socket) {
+    if (eden) {
+      socket.close(4001, "Jugador ocupado");
+      return;
+    }
     const old = p.socket;
     releaseAllForPlayer(p);
     old.close(4000, "reemplazado por otro mando");
   }
 
+  if (eden) {
+    socket.edenHeartbeat = createEdenHeartbeat(p.pad);
+    socket.playerNum = playerNum;
+  }
   p.connected = true;
   p.socket = socket;
   socket.isAlive = true;
@@ -254,14 +283,16 @@ wss.on("connection", (socket, req) => {
   send(socket, {
     t: "hello",
     player: playerNum,
+    eden,
     kb: keyboard.name,
     native: keyboard.isNative,
     accessibility: accessibilityStatus(),
-    focus: focusWatcher.last,
+    focus: eden ? null : focusWatcher.last,
   });
   broadcastSlots();
 
   socket.on("pong", () => {
+    socket.edenHeartbeat?.received();
     socket.isAlive = true;
   });
 
@@ -282,16 +313,22 @@ wss.on("connection", (socket, req) => {
       invalidMsgs++;
       return;
     }
-    const msg = validateMessage(parsed, MAPPINGS[p.num]);
+    const msg = validateMessage(parsed, eden ? EDEN_MAP : MAPPINGS[p.num]);
     if (!msg) {
       invalidMsgs++;
       return;
     }
+    socket.edenHeartbeat?.received();
     p.msgCount++;
 
     // Ningún mensaje individual puede tumbar el proceso (la garantía que
     // promete validate.js — esto es la defensa en profundidad).
     try {
+      if (eden) {
+        p.pad?.input(msg, p.orientation);
+        if (msg.t === "motion") p.motion = true;
+        if (msg.t !== "config" && msg.t !== "ping") return;
+      }
       switch (msg.t) {
         case "btn":
           handleButton(p, msg.k, msg.d);
@@ -317,15 +354,15 @@ wss.on("connection", (socket, req) => {
     }
   });
 
-  socket.on("close", () => {
+  socket.on("close", (code) => {
     if (p.socket !== socket) return; // socket viejo tras un takeover
-    console.log(`[ws] ${displayName(p)} desconectado`);
+    console.log(`[ws] ${displayName(p)} desconectado (código ${code}, última latencia: ${p.rttMs ?? "?"} ms)`);
     releaseAllForPlayer(p);
     p.connected = false;
     p.socket = null;
     p.rttMs = null;
     p.motion = false;
-    dsu?.quiesceSlot(p.num - 1);
+    if (!eden) dsu?.quiesceSlot(p.num - 1);
     broadcastSlots();
   });
 
@@ -340,6 +377,20 @@ wss.on("connection", (socket, req) => {
 // sus teclas en ≤10s aunque el TCP nunca llegue a cerrar limpiamente.
 const heartbeat = setInterval(() => {
   for (const socket of wss.clients) {
+    if (socket.readyState !== 1) continue;
+    if (socket.edenHeartbeat) {
+      const action = socket.edenHeartbeat.check();
+      if (action === "timeout") {
+        console.warn(`[ws] P${socket.playerNum}: 5 s sin respuesta, cerrando conexión`);
+        socket.terminate();
+        continue;
+      }
+      if (action === "neutral") {
+        console.warn(`[ws] P${socket.playerNum}: 1,5 s sin datos, controles en reposo`);
+      }
+      socket.ping();
+      continue;
+    }
     if (socket.isAlive === false) {
       socket.terminate(); // dispara close → releaseAllForPlayer
       continue;
@@ -347,7 +398,7 @@ const heartbeat = setInterval(() => {
     socket.isAlive = false;
     socket.ping();
   }
-}, 5000);
+}, eden ? 500 : 5000);
 heartbeat.unref?.();
 
 // Tasa de mensajes (ventana de 5s) para /status
@@ -361,6 +412,7 @@ rateTick.unref?.();
 
 // ── Setup y QR ──────────────────────────────────────────────────────────────
 app.get("/setup", (_req, res) => {
+  if (eden) return res.redirect("/status");
   res.sendFile(join(__dirname, "..", "public", "setup.html"));
 });
 
@@ -405,7 +457,7 @@ checkRyujinx();
 // ── Estado ──────────────────────────────────────────────────────────────────
 app.get("/status", async (req, res) => {
   if (req.query.refresh === "1") {
-    await Promise.all([checkAccessibility(), checkRyujinx()]);
+    await Promise.all([eden ? null : checkAccessibility(), checkRyujinx()]);
   }
   res.set("Access-Control-Allow-Origin", "*");
   res.json({
@@ -441,7 +493,8 @@ app.get("/status", async (req, res) => {
           motion: p.motion,
           rttMs: p.rttMs,
           msgsPerSec: p.msgsPerSec,
-          heldButtons: [...p.buttons],
+          heldButtons: p.pad?.buttons ?? [...p.buttons],
+          axes: p.pad?.axes,
           stickDirs: {
             L: [...p.stickHeld.L],
             R: [...p.stickHeld.R],
@@ -473,7 +526,7 @@ function getLocalIPs() {
 // la lista, abrir el panel correcto de Ajustes y esperar a que el usuario
 // active la casilla — el server arranca igual (QR + /setup disponibles) y
 // avisa solo cuando el permiso llega.
-const accessibilityOk = await checkAccessibility();
+const accessibilityOk = eden ? null : await checkAccessibility();
 const needsOnboarding = keyboard.isNative && accessibilityOk === false;
 if (needsOnboarding) {
   printAccessibilityHelp();
@@ -496,7 +549,7 @@ server.on("error", (err) => {
     listenTries++;
     console.warn(`[server] puerto ${activePort} ocupado (¿otra instancia corriendo?) — probando ${activePort + 1}`);
     activePort++;
-    setTimeout(() => server.listen(activePort, "0.0.0.0"), 100);
+    setTimeout(() => server.listen(activePort, webHost), 100);
     return;
   }
   console.error(`[server] no pude abrir el puerto ${activePort}: ${err.message}`);
@@ -504,22 +557,36 @@ server.on("error", (err) => {
 });
 
 server.on("listening", () => {
-  const ips = getLocalIPs();
+  const ips = webHost === "127.0.0.1" ? [] : getLocalIPs();
   console.log("");
   console.log("El Control Super Pro Max — servidor corriendo");
   console.log("=============================================");
   if (ips.length === 0) {
     console.log(`Servidor en ${secure ? "https" : "http"}://localhost:${activePort}`);
-    console.log("(no se detectaron interfaces de red — conecta el Mac a WiFi)");
+    console.log("(no se detectaron interfaces de red — conecta el equipo a WiFi)");
   } else {
     for (const ip of ips) {
       const url = `${secure ? "https" : "http"}://${ip}:${activePort}`;
       console.log("");
-      console.log(`Abre esta URL en Android:  ${url}`);
+      console.log(`Abre esta URL en tu celular:  ${url}`);
       qrcode.generate(url, { small: true });
     }
   }
   console.log("");
+  if (eden) {
+    if (process.env.EDEN_AUTO_CONFIG !== "0") {
+      try {
+        configureEden({ port: dsu.status().port });
+        console.log("[eden] P1–P4 asignados a UDP 0–3. Ya puedes abrir Eden.");
+      } catch (error) {
+        console.warn("[eden] Configuración manual:", error.message);
+        console.warn("Si usas una instalación portátil, indica la ruta a qt-config.ini en EDEN_CONFIG.");
+      }
+    }
+    console.log("Escanea el QR de tu red y elige P1–P4. DSU en 127.0.0.1:" + dsu.status().port);
+    console.log("Ctrl+C para detener");
+    return;
+  }
   console.log("En Android: abre la URL en Chrome, elige el juego y un jugador del 1 al 4");
   console.log("");
   console.log(`Panel de estado: http://localhost:${activePort}/setup`);
@@ -533,7 +600,7 @@ server.on("listening", () => {
   }
 });
 
-server.listen(activePort, "0.0.0.0");
+if (!eden) server.listen(activePort, webHost);
 
 async function shutdown() {
   console.log("\nLiberando teclas y cerrando...");
@@ -541,6 +608,10 @@ async function shutdown() {
   // releases (bajo inundación, los 'up' finales quedan detrás del backlog).
   shuttingDown = true;
   for (const p of Object.values(players)) releaseAllForPlayer(p);
+  if (eden) {
+    for (const p of Object.values(players)) p.pad.close();
+    dsu.close();
+  }
   await Promise.race([queue.flush(), new Promise((r) => setTimeout(r, 1500))]);
   process.exit(0);
 }

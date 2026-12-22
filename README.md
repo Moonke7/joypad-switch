@@ -1,32 +1,71 @@
-# 🎮 joypad-air — phone controllers for macOS emulators
+# Joypad for Eden
 
-This checkout is currently customized for **Astris** on macOS. Its main flow
-uses the native **Expo Go** client: launch `Iniciar.command`, scan its QR code,
-and the server sends controller input to Astris. It includes a library for Mario
-Kart 8 Deluxe, Smash Ultimate, Jamboree, and Hello Kitty/Sanrio Party Land, with
-up to four players and adapted or classic Switch layouts. See
-[JUGAR.md](JUGAR.md) for the detailed play guide.
+[Español](README.es.md) · [Release checks in Spanish](PRUEBAS.md) · [Astris guide](JUGAR.md)
 
-> Guía en español: [README.es.md](README.es.md)
+Use up to four phones as Nintendo Switch controllers in Eden. The browser sends input to the PC over WebSocket. The local server forwards it to Eden via DSU. Each player gets the classic layout with two analog sticks, a D-pad, buttons and triggers.
 
-## Current setup: Astris + Expo Go
+| Platform | Status |
+|---|---|
+| CachyOS Linux and Eden 0.2.1 | Connection and controls tested with Android and iOS |
+| Windows | Preliminary support. Gameplay on native Windows is pending |
+| Four players and motion | Four slots implemented. Simultaneous testing with four phones and sensors is pending |
 
-Requirements: a Mac with Astris at `/Applications/Astris.app`, Node.js, Expo Go
-on each phone, and all devices on the same Wi-Fi network. Guest networks that
-isolate devices will not work.
+## Quick start
 
-1. Open `Iniciar.command` from the repository root and keep its Terminal window open.
-2. Grant **Accessibility** to Terminal if macOS asks. Astris must have been
-   opened once already so its preferences exist.
-3. Scan the Terminal QR code with Expo Go on each phone. Choose a game, a
-   distinct player slot (P1–P4), and an adapted or classic controller.
-4. Launch the game from Astris. Press Ctrl+C in that Terminal to stop Expo and
-   the server.
+Install [Node.js 24 with npm](https://nodejs.org/) and Eden. Open Eden once to create its settings and close it. Extract the project ZIP or clone the repository. Connect your PC and phones to the same private network. Ethernet works for the PC.
 
-The launcher configures or checks Astris player profiles, starts the controller
-server on port `3003`, and starts Expo/Metro on `8081`. It stores preference
-backups and the QR image under `.runtime/`. Restart the launcher after code
-changes; if Expo serves an old bundle, run `bash Iniciar.command --clear`.
+**First launch updates Eden’s global P1–P4 controls** and saves a backup. The launcher runs `npm ci --omit=optional` if dependencies are missing. Downloading packages needs internet access. The phone only needs a browser.
+
+### Windows
+
+1. Double-click `start.bat` in the project folder or run `.\start.bat` from PowerShell.
+2. If Windows asks for network access for Node.js, allow only your trusted private network.
+3. If Node.js is missing from PATH, reopen the terminal after installation. You can use `npm.cmd` for npm commands in PowerShell.
+
+### Linux
+
+Run `./start.sh` from the project folder. If the ZIP lost executable permissions, use `sh start.sh`.
+
+### Connect and play
+
+1. Wait for the P1–P4 assignment message and launch Eden. Keep the terminal open.
+2. Scan the QR for your PC’s LAN address. Prefer Wi-Fi or Ethernet if several appear. You can also enter the URL in Chrome or Safari.
+3. Rotate the phone and choose an available slot. Eden maps P1–P4 to **UDP Controller 0–3** respectively. All four remain visible when phones disconnect.
+4. Check A and both sticks in Eden’s controller settings. Press Ctrl+C in the terminal to stop.
+
+The server listens on the PC’s IPv4 interfaces without a password. Use a trusted network. The web port starts at TCP 3001 and may change if busy. DSU listens only on `127.0.0.1:26760` on the PC. Do not forward router ports.
+
+## Configuration and restore
+
+Linux uses `~/.config/eden/qt-config.ini` and respects `XDG_CONFIG_HOME`. Windows checks `%APPDATA%\eden\config\qt-config.ini` and `%APPDATA%\eden\qt-config.ini`. If both exist or you use a portable installation, specify the exact file before starting. PowerShell example:
+
+```powershell
+$env:EDEN_CONFIG = 'D:\My games\Eden\user\config\qt-config.ini'
+.\start.bat
+```
+
+The first change saves `qt-config.ini.joypad-backup` beside the file. Settings persist after shutdown. To restore the original controls and UDP server, close Eden and Joypad and run `npm run eden:restore` with the same path. Other current settings are preserved. Starting Joypad again will reapply UDP bindings.
+
+To skip automatic configuration, run `EDEN_AUTO_CONFIG=0 ./start.sh` on Linux or set `$env:EDEN_AUTO_CONFIG = '0'` before launching the BAT in PowerShell. Enable **Enable UDP controllers** in Eden, add the local server and assign a Pro Controller for each player.
+
+## Troubleshooting
+
+| Symptom | What to check |
+|---|---|
+| QR does not open | Use the right interface URL. Check the firewall and avoid isolated guest networks. |
+| IP no privada | Try the LAN QR instead of Tailscale. Only if you have identified the phone, add its exact IPv4 to `EDEN_PHONE_IPS`. Separate multiple phones with commas. |
+| Keyboard appears | Close Eden and restart the server. Check the INI path and the assignment message. |
+| UDP port busy | Close other DSU servers or set `DSU_PORT` before starting. |
+| Lag or disconnects | Open `/status` at the QR address. Check `players`, `rttMs`, `heldButtons`, `axes` and `dsu.subscribers`. After 1.5 s without a response, controls return to neutral. After 5 s the connection closes and the browser retries. |
+| Motion unavailable | Grant sensor permission and use trusted HTTPS for the PC’s IP. Set `TLS_KEY_FILE`, `TLS_CERT_FILE` and `TLS_CA_FILE` before starting. The last path must point only to the public CA certificate. |
+
+## Development
+
+`npm ci --omit=optional` installs the Eden server. `npm run eden` starts it. Run `npm run test:eden` for offline tests and `npm run test:eden:live` for the local HTTP, WebSocket and DSU test. The latter uses a temporary profile. GitHub Actions runs both on Windows and Linux when enabled.
+
+## Other modes from the original project
+
+The project retains Astris on macOS with Expo Go and five game profiles. Follow [JUGAR.md](JUGAR.md) and use `npm ci --include=optional` to install the native keyboard backend.
 
 ## Retained Ryujinx adapter
 
@@ -38,7 +77,10 @@ Ryujinx motion build, see `tools/ryujinx-build/`.
 
 ## Repository map
 
-- `Iniciar.command`: this checkout's main Astris + server + Expo launcher.
+- `start.sh`, `start.bat` and `server/eden.js` start the Eden server and maintain four pads.
+- `server/eden-config.js` and `tools/eden-restore.mjs` manage settings and backups.
+- `.github/workflows/eden.yml` and `PRUEBAS.md` cover automated and manual tests.
+- `Iniciar.command`: macOS Astris + server + Expo launcher.
 - `JUGAR.md`: play instructions and controls for the five available games.
 - `app/`: native Expo client that runs on phones.
 - `server/`: Node server, client connections, mappings, and DSU protocol.
@@ -52,13 +94,6 @@ Ryujinx motion build, see `tools/ryujinx-build/`.
   `Iniciar.command`.
 - `README.md` / `README.es.md`: English and Spanish project guides.
 
-## Development
+## Credits and license
 
-```bash
-npm run test:controls
-npm test
-```
-
-For Astris key mappings, see `server/mappings.js` and
-`scripts/configure-astris.py`. Four-player compatibility still needs testing
-with real phones and games. MIT licensed; the Ryujinx adapter is retained.
+Based on [Moonke7/joypad-switch](https://github.com/Moonke7/joypad-switch) · [mindavidev/joypad-air](https://github.com/mindavidev/joypad-air) · [MIT](LICENSE)

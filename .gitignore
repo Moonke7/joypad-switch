@@ -9,3 +9,9 @@ dist/
 
 # Juegos locales (no versionar)
 juegos/
+
+# Local Eden configuration and TLS private keys
+qt-config.ini*
+*.key
+*.pem
+*.pfx

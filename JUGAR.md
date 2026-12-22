@@ -1,5 +1,7 @@
 # Mandos para Astris con Expo Go
 
+Para usar Eden con el navegador consulta [la guía de Eden](README.es.md). Este documento cubre Astris en macOS.
+
 Esta copia parte de [mindavidev/joypad-air](https://github.com/mindavidev/joypad-air) (MIT) y adapta su app de React Native a cinco juegos instalados, con hasta cuatro celulares y controles específicos por juego. El cliente web también ofrece selector de juego y cuatro jugadores.
 
 ## Iniciar

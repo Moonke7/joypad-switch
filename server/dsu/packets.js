@@ -99,13 +99,15 @@ export function encodeDataResponse(serverId, slot, packetId, sample) {
     o = writeShared(buf, o, MSG.DATA, slot, true);
     buf.writeUInt8(1, o); o += 1;                      // connected
     buf.writeUInt32LE(packetId >>> 0, o); o += 4;      // packetId
-    buf.writeUInt8(0, o); o += 1;                      // extraButtons
-    buf.writeUInt8(0, o); o += 1;                      // mainButtons
-    buf.writeUInt16LE(0, o); o += 2;                   // psExtra
-    buf.writeUInt16LE(0x8080, o); o += 2;              // left stick neutro
-    buf.writeUInt16LE(0x8080, o); o += 2;              // right stick neutro
-    buf.writeUInt32LE(0, o); o += 4;                   // dpad analógico
-    buf.writeBigUInt64LE(0n, o); o += 8;               // botones analógicos
+    const buttons = sample.buttons ?? 0;
+    buf.writeUInt16LE(buttons & 0xffff, o); o += 2;
+    buf[o++] = (buttons >>> 16) & 1;
+    buf[o++] = (buttons >>> 17) & 1;
+    buf.set(sample.axes ?? [128, 128, 128, 128], o); o += 4;
+    // Pressure order: left/down/right/up, square/cross/circle/triangle, R1/L1/R2/L2.
+    for (const bit of [7, 6, 5, 4, 15, 14, 13, 12, 11, 10, 9, 8]) {
+      buf[o++] = buttons & (1 << bit) ? 255 : 0;
+    }
     buf.fill(0, o, o + 12); o += 12;                   // touch1 + touch2
     // Clamp defensivo: un ts fuera de [0, 2^64) haría throw a writeBigUInt64LE
     // y tumbaría el proceso (validate.js ya lo acota, esto es el cinturón).

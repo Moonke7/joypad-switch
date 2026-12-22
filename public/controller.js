@@ -78,6 +78,25 @@ function loadSettings() {
 }
 
 const settings = loadSettings();
+const eden = document.documentElement.classList.contains("eden");
+if (eden) {
+  settings.game = "classic";
+  document.title = "Eden · Mando";
+  $(".brand-title").textContent = "EDEN";
+  $(".game-picker").hidden = true;
+  $("#slider-engage").closest(".set-section").hidden = true;
+  for (const id of ["#drift-toggle", "#shake-toggle"]) {
+    const row = $(id).closest(".set-row");
+    row.hidden = true;
+    row.nextElementSibling.hidden = true;
+  }
+  for (const el of $$(".tseg")) {
+    const key = { sl: "lstick", sr: "rstick" }[el.dataset.tkey] ?? el.dataset.tkey;
+    el.dataset.sendKey = key;
+    el.textContent = { lstick: "L3", rstick: "R3" }[key] ?? key.toUpperCase();
+    el.setAttribute("aria-label", el.textContent);
+  }
+}
 
 function saveSettings() {
   try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* no-op */ }
@@ -124,6 +143,7 @@ const settingsOpen = () => !elSettings.hidden;
 let ws = null;
 let shouldReconnect = false;
 let reconnectTimer = null;
+let reconnectDelay = 300;
 let pingTimer = null;
 
 function send(obj) {
@@ -176,13 +196,19 @@ function wsConnect() {
     if (socket !== ws) return;
     ws = null;
     stopPing();
-    if (e.code === 4000) {
+    if (e.code === 1008 && e.reason === "solo LAN") {
+      shouldReconnect = false;
+      showPicker();
+      showPickerToast("IP rechazada. Revisa el QR de tu red y la terminal del PC.", 8000);
+      return;
+    }
+    if (e.code === 4000 || e.code === 4001) {
       // Otro dispositivo tomó el slot: NO reconectar (si no, dos teléfonos
       // con el mismo slot guardado se expulsan mutuamente en ping-pong
       // infinito). De vuelta al picker, con aviso visible.
       shouldReconnect = false;
       showPicker();
-      showPickerToast("Otro mando tomó tu slot");
+      showPickerToast(e.code === 4001 ? "Jugador ocupado. Elige otro." : "Otro mando tomó tu slot");
       return;
     }
     if (shouldReconnect) {
@@ -198,7 +224,8 @@ function wsConnect() {
 
 function scheduleReconnect() {
   clearTimeout(reconnectTimer);
-  reconnectTimer = setTimeout(wsConnect, 1500);
+  reconnectTimer = setTimeout(wsConnect, eden ? reconnectDelay : 1500);
+  reconnectDelay = Math.min(1500, reconnectDelay * 2);
 }
 
 function wsClose() {
@@ -227,10 +254,11 @@ function stopPing() {
 function handleServerMessage(msg) {
   switch (msg.t) {
     case "hello":
+      reconnectDelay = 300;
       state.accessibilityOk = msg.accessibility;
       // native:false ⇒ las teclas se imprimen en consola y no llegan a
       // Ryujinx (también con FORCE_LOG=1, donde el aviso es igual de cierto)
-      state.nativeOk = msg.native !== false;
+      state.nativeOk = msg.eden || msg.native !== false;
       state.focusOk = msg.focus ? !!msg.focus.ok : true;
       state.focusApp = (msg.focus && msg.focus.app) || null;
       updateBanner();
@@ -380,7 +408,7 @@ function applyFaceLayout() {
   $$(".face-btn", elPad).forEach((el) => {
     if (typeof el._forceRelease === "function") el._forceRelease();
     el.dataset.key = layout[el.dataset.pos];
-    el.textContent = GAME_ACTIONS.kart[layout[el.dataset.pos]];
+    el.textContent = eden ? el.dataset.key.toUpperCase() : GAME_ACTIONS.kart[layout[el.dataset.pos]];
     el.setAttribute('aria-label', el.textContent);
   });
 }
@@ -667,6 +695,12 @@ function releaseAllTriggers() {
 // d:false que emiten releaseAllTriggers/_forceRelease son inofensivos (el
 // server ignora releases de teclas no presionadas).
 function resetLocalControls() {
+  if (eden) {
+    for (const s of ["L", "R"]) send({ t: "stick", s, x: 0, y: 0 });
+    for (const dir of ["up", "right", "down", "left"]) {
+      send({ t: "btn", k: "dpad_" + dir, d: false });
+    }
+  }
   clearTiltDrift();
   releaseAllTriggers();
   $$(".face-btn, .sym-btn", elPad).forEach((el) => {
@@ -773,7 +807,7 @@ function onDeviceMotion(e) {
 }
 
 function syncMotionListener() {
-  const needed = settings.game === 'kart' && motionAccessGranted && padVisible() && (state.motionOn || settings.shakeItem || settings.tiltDrift);
+  const needed = eden ? motionAccessGranted && padVisible() && state.motionOn : settings.game === 'kart' && motionAccessGranted && padVisible() && (state.motionOn || settings.shakeItem || settings.tiltDrift);
   if (needed && !motionHandler) {
     lastMotionTs = 0;
     shakeDetector.reset();
@@ -808,7 +842,7 @@ async function requestMotionAccess() {
   // seguro): requestPermission ni existe y devicemotion jamás dispara.
   // Antes el botón se encendía y no pasaba nada — mejor decir la verdad.
   if (!window.isSecureContext) {
-    flashBanner("Los controles por movimiento necesitan HTTPS. Abre el enlace seguro del Mac.");
+    flashBanner("Los controles por movimiento necesitan HTTPS. Abre el enlace seguro del servidor.");
     return false;
   }
   if (typeof DeviceMotionEvent === "undefined") {
@@ -864,7 +898,7 @@ async function toggleMotion() {
     const steer = clamp(-delta / 5, -1, 1);
     send({ t: "stick", s: "L", x: steer, y: 0 });
   };
-  window.addEventListener("deviceorientation", orientationHandler);
+  if (!eden) window.addEventListener("deviceorientation", orientationHandler);
   elBtnMotion.classList.add("on");
   elBtnMotion.setAttribute("aria-pressed", "true");
   sendConfig();
@@ -915,6 +949,7 @@ document.addEventListener("visibilitychange", () => {
     if (padVisible()) requestWakeLock();
     requestAnimationFrame(cacheTriggerRects);
   } else {
+    if (eden) resetLocalControls();
     clearTiltDrift();
     releaseShakeItem();
     shakeDetector.reset();
@@ -1104,7 +1139,10 @@ function showPad(player) {
 
 $$(".card", elPicker).forEach((card) => {
   card.addEventListener("click", () => {
-    if ($('[data-card-dot]', card).classList.contains('busy') && !window.confirm('Jugador ocupado. ¿Reemplazar su mando?')) return;
+    if ($('[data-card-dot]', card).classList.contains('busy')) {
+      if (eden) return showPickerToast("Jugador ocupado. Elige otro.");
+      if (!window.confirm('Jugador ocupado. ¿Reemplazar su mando?')) return;
+    }
     haptic("medium");
     showPad(Number(card.dataset.player));
   });

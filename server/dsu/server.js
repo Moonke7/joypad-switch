@@ -38,11 +38,10 @@ const NUM_SLOTS = 4;
 const NOMINAL_DELTA_US = 16666;
 const MAX_DELTA_US = 500000; // 0.5s
 
-export function createDsuServer({ port = 26760, host = "127.0.0.1" } = {}) {
+export function createDsuServer({ port = 26760, host = "127.0.0.1", socket = dgram.createSocket("udp4"), onReady, onError } = {}) {
   // id de servidor estable durante el proceso (los clientes lo ignoran)
   const serverId = (Math.floor(Math.random() * 0xffffffff)) >>> 0;
 
-  const socket = dgram.createSocket("udp4");
   const subscribers = new Map(); // "addr:port" → { addr, port, slots:Set|null, lastSeen }
   const slots = new Map();       // slot → { packetId, hzCount, hz, lastSample }
   let listening = false;
@@ -123,12 +122,14 @@ export function createDsuServer({ port = 26760, host = "127.0.0.1" } = {}) {
   });
 
   socket.on("error", (err) => {
+    onError?.(err);
     console.error(`[dsu] error de socket: ${err.message}`);
   });
 
   socket.bind(port, host, () => {
     listening = true;
-    console.log(`[dsu] servidor motion DSU/CemuHook en ${host}:${port}`);
+    onReady?.();
+    console.log(`[dsu] servidor DSU/CemuHook en ${host}:${port}`);
   });
 
   // hz por slot (ventana de 2s) + purga de suscriptores muertos (antes la
@@ -151,7 +152,7 @@ export function createDsuServer({ port = 26760, host = "127.0.0.1" } = {}) {
     updateSlot(slot, sample, orientation) {
       if (slot < 0 || slot >= NUM_SLOTS) return;
       const s = slotState(slot);
-      const dsuSample = toDsuFrame(sample, orientation);
+      const dsuSample = { ...toDsuFrame(sample, orientation), buttons: sample.buttons, axes: sample.axes };
       dsuSample.tsUs = rebaseTs(s, dsuSample.tsUs);
       s.lastSample = dsuSample;
       s.hzCount++;
@@ -166,7 +167,7 @@ export function createDsuServer({ port = 26760, host = "127.0.0.1" } = {}) {
     quiesceSlot(slot) {
       const s = slots.get(slot);
       if (!s || !s.lastSample) return;
-      const still = { ...s.lastSample, pitch: 0, yaw: 0, roll: 0, tsUs: s.pubTs + NOMINAL_DELTA_US };
+      const still = { ...s.lastSample, buttons: 0, axes: undefined, pitch: 0, yaw: 0, roll: 0, tsUs: s.pubTs + NOMINAL_DELTA_US };
       s.packetId = (s.packetId + 1) >>> 0;
       sendToSubscribers(slot, encodeDataResponse(serverId, slot, s.packetId, still));
       s.lastSample = null;

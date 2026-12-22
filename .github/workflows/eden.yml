@@ -1,0 +1,29 @@
+name: Eden
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  controllers:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Linux launcher and unit tests
+        if: runner.os == 'Linux'
+        run: ./start.sh --check
+      - name: Windows launcher and unit tests
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: call start.bat --check
+      - name: HTTP, WebSocket, UDP and configuration restore
+        run: npm run test:eden:live

@@ -94,7 +94,7 @@ button {
 .smash-action.pressed { background: var(--accent-r); color: #10141c; border-color: white; }
 .smash-thumb { position: absolute; width: 46px; height: 46px; border-radius: 50%; background: var(--accent-l); transform: translate(-50%, -50%); }
 .face-btn { white-space: pre-line; font-size: 11px !important; text-align: center; }
-.pad:is([data-player="3"], [data-player="4"]) :is(.dpad, .stick-zone-r, .sym-capture, .corner-home, [data-tkey="sl"], [data-tkey="sr"]) { display: none; }
+html:not(.eden) .pad:is([data-player="3"], [data-player="4"]) :is(.dpad, .stick-zone-r, .sym-capture, .corner-home, [data-tkey="sl"], [data-tkey="sr"]) { display: none; }
 .picker {
   position: fixed;
   inset: 0;
@@ -917,26 +917,41 @@ button {
 }
 
 /* Mando de carreras: conservar el diseño anterior con accesos claros. */
-.stick-zone, .dpad,
-.corner-minus, .corner-plus, .corner-capture, .corner-home,
-.trigger-bar .tseg:not(:is([data-tkey="r"], [data-tkey="zl"])) { display: none !important; }
-.stick-zone-l { display: block !important; top: 50%; left: 50%; transform: translate(-50%, -50%); }
-.stick-zone-r { display: none !important; }
-.pad.gyro-on .stick-zone-l { opacity: 0.28; pointer-events: none; }
-.trigger-bar { background: transparent !important; box-shadow: none !important; }
-.trigger-bar .tseg[data-tkey="r"] {
+html:not(.eden) .stick-zone, html:not(.eden) .dpad,
+html:not(.eden) .corner-minus, html:not(.eden) .corner-plus, html:not(.eden) .corner-capture, html:not(.eden) .corner-home,
+html:not(.eden) .trigger-bar .tseg:not(:is([data-tkey="r"], [data-tkey="zl"])) { display: none !important; }
+html:not(.eden) .stick-zone-l { display: block !important; top: 50%; left: 50%; transform: translate(-50%, -50%); }
+html:not(.eden) .stick-zone-r { display: none !important; }
+html:not(.eden) .pad.gyro-on .stick-zone-l { opacity: 0.28; pointer-events: none; }
+html:not(.eden) .trigger-bar { background: transparent !important; box-shadow: none !important; }
+html:not(.eden) .trigger-bar .tseg[data-tkey="r"] {
   display: grid !important; position: fixed; left: 22px; bottom: 24px;
   width: 105px; height: 48px; border-radius: 18px; font-size: 12px;
   background: linear-gradient(180deg, var(--l0), var(--l2));
   box-shadow: 0 4px 12px #0008;
 }
-.trigger-bar .tseg[data-tkey="zl"] {
+html:not(.eden) .trigger-bar .tseg[data-tkey="zl"] {
   display: grid !important; position: fixed; left: 138px; bottom: 24px;
   width: 105px; height: 48px; border-radius: 18px; font-size: 12px;
   background: linear-gradient(180deg, var(--l0), var(--l2));
 }
-.face { top: 50% !important; right: 22px !important; left: auto !important;
+html:not(.eden) .face { top: 50% !important; right: 22px !important; left: auto !important;
   bottom: auto !important; transform: translateY(-50%) scale(1.16); }
 #btn-motion { font-size: 0; min-width: 68px; }
 #btn-motion::after { content: "GIRO"; font-size: 11px; }
 #btn-motion.on::after { content: "GIRO ✓"; }
+
+/* Eden: dos superficies por mitad, debajo de los gatillos. */
+.eden .joycon :is(.stick-zone, .dpad, .face) {
+  top: 56%;
+  bottom: auto;
+  transform: translate(-50%, -50%) scale(1);
+}
+.eden .stick-zone-l { left: 24%; }
+.eden .dpad { left: 72%; }
+.eden .stick-zone-r { left: 28%; }
+.eden .face { left: 76%; }
+.eden .face-btn { font-size: 19px !important; }
+@media (max-width: 720px) {
+  .eden .joycon :is(.stick-zone, .dpad, .face) { transform: translate(-50%, -50%) scale(.8); }
+}
